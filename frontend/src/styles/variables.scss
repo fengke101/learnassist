@@ -1,0 +1,131 @@
+/* 主题变量层。加新主题：复制一段改色即可，页面上用 var(--xxx) 引用。
+   切换方式：document.documentElement.dataset.theme = 'night' */
+
+:root,
+[data-theme='sand'] {
+  --bg: #f7f4ee;
+  --card: #ffffff;
+  --line: #e9e3da;
+  --line-2: #dcd4c7;
+  --hover-bg: #faf7f2;
+  --head-bg: #fbf9f5;
+  --sunken: #efe9e0;
+
+  --primary: #a8352e;
+  --primary-d: #8c2a24;
+  --primary-soft: #fbf1ef;
+  --primary-soft2: #f6e3e0;
+
+  --amber: #c97a10;
+  --amber-soft: #fdf4e7;
+  --green: #2f7d4f;
+  --green-soft: #eef6f1;
+  --blue: #2f6690;
+  --blue-soft: #eef3f8;
+  --red: #b3372f;
+  --red-soft: #fbefee;
+
+  --text: #2c2825;
+  --text-2: #5b544c;
+  --muted: #948c82;
+  --muted-2: #b3aba0;
+
+  --r: 8px;
+  --r-sm: 6px;
+  --sh: 0 1px 2px rgba(44, 40, 37, 0.05), 0 1px 3px rgba(44, 40, 37, 0.05);
+  --sh-2: 0 2px 6px rgba(44, 40, 37, 0.07), 0 1px 2px rgba(44, 40, 37, 0.05);
+}
+
+[data-theme='slate'] {
+  --bg: #f5f6f8;
+  --card: #ffffff;
+  --line: #e4e7ec;
+  --line-2: #cfd5de;
+  --hover-bg: #f2f5f9;
+  --head-bg: #fafbfc;
+  --sunken: #eceff3;
+
+  --primary: #3452c4;
+  --primary-d: #2a41a0;
+  --primary-soft: #eef1fc;
+  --primary-soft2: #dfe5fa;
+
+  --amber: #b45309;
+  --amber-soft: #fdf6ec;
+  --green: #15803d;
+  --green-soft: #eef7f1;
+  --blue: #1d4ed8;
+  --blue-soft: #eef2fd;
+  --red: #b91c1c;
+  --red-soft: #fdefef;
+
+  --text: #1f2937;
+  --text-2: #4b5563;
+  --muted: #8d95a1;
+  --muted-2: #b3bac4;
+
+  --sh: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.05);
+}
+
+[data-theme='night'] {
+  --bg: #15171b;
+  --card: #1d2026;
+  --line: #2b3038;
+  --line-2: #3a414b;
+  --hover-bg: #24282f;
+  --head-bg: #20242a;
+  --sunken: #101216;
+
+  --primary: #e0704f;
+  --primary-d: #c95c3d;
+  --primary-soft: #2e211d;
+  --primary-soft2: #3a2823;
+
+  --amber: #e0a84a;
+  --amber-soft: #2e2718;
+  --green: #5cb383;
+  --green-soft: #1b2b22;
+  --blue: #6ba3d6;
+  --blue-soft: #1a2531;
+  --red: #e0685c;
+  --red-soft: #2e1e1d;
+
+  --text: #e7e9ec;
+  --text-2: #aab1ba;
+  --muted: #7d858f;
+  --muted-2: #5f666f;
+
+  --sh: 0 1px 2px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.32);
+  --sh-2: 0 5px 14px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+[data-theme='bamboo'] {
+  --bg: #f3f8f6;
+  --card: #ffffff;
+  --line: #dde9e4;
+  --line-2: #c6d9d2;
+  --hover-bg: #eff7f4;
+  --head-bg: #f9fcfb;
+  --sunken: #e8f1ee;
+
+  --primary: #0f766e;
+  --primary-d: #0b5d57;
+  --primary-soft: #e9f6f3;
+  --primary-soft2: #d6ede8;
+
+  --amber: #b45309;
+  --amber-soft: #fdf6ec;
+  --green: #15803d;
+  --green-soft: #eef7f1;
+  --blue: #0e7490;
+  --blue-soft: #eaf4f7;
+  --red: #be123c;
+  --red-soft: #fdeef1;
+
+  --text: #1b2b27;
+  --text-2: #4a5c56;
+  --muted: #899a94;
+  --muted-2: #b0bcb7;
+
+  --sh: 0 1px 2px rgba(20, 50, 40, 0.06), 0 1px 3px rgba(20, 50, 40, 0.05);
+}

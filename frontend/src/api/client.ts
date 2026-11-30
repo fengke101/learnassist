@@ -1,0 +1,53 @@
+import axios, { AxiosError, type AxiosInstance, type AxiosRequestConfig } from 'axios'
+import type { ApiResult } from '@/types/api'
+
+/** 业务错误：HTTP 200 但 code !== 0 */
+export class BizError extends Error {
+  constructor(
+    public readonly code: number,
+    message: string,
+    public readonly traceId?: string,
+  ) {
+    super(message)
+    this.name = 'BizError'
+  }
+}
+
+const client: AxiosInstance = axios.create({
+  baseURL: import.meta.env.VITE_API_BASE || '',
+  timeout: 30_000,
+  headers: { 'Content-Type': 'application/json' },
+})
+
+client.interceptors.request.use((config) => {
+  config.headers['X-Request-Id'] = crypto.randomUUID()
+  return config
+})
+
+client.interceptors.response.use(
+  (resp) => {
+    const body = resp.data as ApiResult
+    if (body.code !== 0) throw new BizError(body.code, body.message, body.traceId)
+    return body.data as never
+  },
+  (err: AxiosError<ApiResult>) => {
+    const body = err.response?.data
+    if (body && typeof body.code === 'number') {
+      throw new BizError(body.code, body.message, body.traceId)
+    }
+    throw new BizError(-1, err.message || '网络异常')
+  },
+)
+
+export const http = {
+  get: <T>(url: string, params?: Record<string, unknown>, cfg?: AxiosRequestConfig) =>
+    client.get(url, { params, ...cfg }) as unknown as Promise<T>,
+  post: <T>(url: string, data?: unknown, cfg?: AxiosRequestConfig) =>
+    client.post(url, data, cfg) as unknown as Promise<T>,
+  put: <T>(url: string, data?: unknown, cfg?: AxiosRequestConfig) =>
+    client.put(url, data, cfg) as unknown as Promise<T>,
+  del: <T>(url: string, cfg?: AxiosRequestConfig) =>
+    client.delete(url, cfg) as unknown as Promise<T>,
+}
+
+export default client

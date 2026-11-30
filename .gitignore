@@ -1,0 +1,36 @@
+# ===== 前端 =====
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/*.local
+frontend/.env.local
+frontend/.env.*.local
+
+# ===== 后端 =====
+backend/target/
+backend/.mvn/wrapper/maven-wrapper.jar
+*.class
+
+# ===== IDE =====
+.idea/
+*.iml
+.vscode/
+!.vscode/extensions.json
+*.swp
+
+# ===== OS =====
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ===== 项目特有 =====
+# 参考资料、依赖缓存一律不入库
+_ref/
+.npm-cache/
+.superdesign/tmp/
+node_modules/
+
+# 构建与运行产物
+*.log
+logs/
+tmp/

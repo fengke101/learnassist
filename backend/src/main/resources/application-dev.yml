@@ -1,0 +1,11 @@
+# 开发环境：H2 内存库，clone 下来即可启动，无需安装数据库
+spring:
+  datasource:
+    url: jdbc:h2:mem:learnassist;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
