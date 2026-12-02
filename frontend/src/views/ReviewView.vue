@@ -1,10 +1,17 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { reviewApi } from '@/api/modules/review'
 import { useAsync } from '@/composables/useAsync'
+import { useLayoutStore } from '@/stores/layout'
 import { errorText, toast } from '@/utils/feedback'
 import type { AnswerResult, ReviewItem, ReviewQuestion } from '@/types/models'
+
+const layout = useLayoutStore()
+
+// 答题需要专注，横向上不需要再挂一个 AI 面板
+onMounted(() => layout.setAiAvailable(false))
+onUnmounted(() => layout.setAiAvailable(true))
 
 /* ---------------- 队列 ---------------- */
 const {
@@ -447,7 +454,7 @@ const optionClass = (key: string) => {
 
 /* ---------- 答题 ---------- */
 .quiz {
-  padding: 22px 26px 24px;
+  padding: 24px 30px 26px;
 
   &__head {
     display: flex;
@@ -521,7 +528,8 @@ const optionClass = (key: string) => {
     flex: 1;
     font-size: 13px;
     color: var(--text);
-    line-height: 1.6;
+    line-height: 1.65;
+    word-break: normal;
   }
 
   &__mark {
