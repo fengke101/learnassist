@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { useTheme } from '@/composables/useTheme'
+import { useAuthStore } from '@/stores/auth'
 import { documentApi } from '@/api/modules/document'
 import { courseApi } from '@/api/modules/course'
 import { searchApi } from '@/api/modules/search'
@@ -12,6 +13,27 @@ import type { SearchResultItem } from '@/types/models'
 const route = useRoute()
 const router = useRouter()
 const { current, THEMES, apply, init } = useTheme()
+const auth = useAuthStore()
+
+/* ---------------- 头像菜单 ---------------- */
+const userMenuOpen = ref(false)
+
+async function onLogout() {
+  userMenuOpen.value = false
+  await auth.logout()
+  toast.success('已退出登录')
+  void router.push('/login')
+}
+
+function goProfile() {
+  userMenuOpen.value = false
+  void router.push('/profile')
+}
+
+function goLogin() {
+  userMenuOpen.value = false
+  void router.push('/login')
+}
 
 const contextTitle = computed(() => (route.meta.title as string) || '工作台')
 
@@ -145,6 +167,7 @@ function closePanels(e: MouseEvent) {
   const el = e.target as HTMLElement
   if (!el.closest('.search-wrap')) searchOpen.value = false
   if (!el.closest('.course-wrap')) courseOpen.value = false
+  if (!el.closest('.avatar-wrap')) userMenuOpen.value = false
 }
 
 onMounted(() => {
@@ -270,7 +293,44 @@ onBeforeUnmount(() => {
       </RouterLink>
 
       <div class="vsep" />
-      <div class="avatar">董</div>
+
+      <div class="avatar-wrap">
+        <button
+          class="avatar"
+          :title="auth.isLoggedIn ? auth.displayName : '未登录'"
+          @click.stop="userMenuOpen = !userMenuOpen"
+        >
+          {{ auth.initials }}
+        </button>
+
+        <div v-if="userMenuOpen" class="pop user-pop" @click.stop>
+          <template v-if="auth.isLoggedIn">
+            <div class="user-pop__head">
+              <div class="user-pop__avatar">{{ auth.initials }}</div>
+              <div class="user-pop__info">
+                <div class="user-pop__name">{{ auth.displayName }}</div>
+                <div class="user-pop__mail">{{ auth.user?.email || '未绑定邮箱' }}</div>
+              </div>
+            </div>
+            <button class="user-pop__item" @click="goProfile">
+              <AppIcon name="card" :size="14" />
+              个人中心
+            </button>
+            <button class="user-pop__item user-pop__item--danger" @click="onLogout">
+              <AppIcon name="chevron-right" :size="14" />
+              退出登录
+            </button>
+          </template>
+
+          <template v-else>
+            <div class="user-pop__hint">当前未登录</div>
+            <button class="user-pop__item" @click="goLogin">
+              <AppIcon name="card" :size="14" />
+              登录 / 注册
+            </button>
+          </template>
+        </div>
+      </div>
     </div>
   </header>
 </template>
@@ -399,6 +459,10 @@ onBeforeUnmount(() => {
   }
 }
 
+.avatar-wrap {
+  position: relative;
+}
+
 .avatar {
   width: 26px;
   height: 26px;
@@ -410,6 +474,93 @@ onBeforeUnmount(() => {
   font-size: 11.5px;
   font-weight: 650;
   border: 1px solid var(--primary-soft2);
+  cursor: pointer;
+  font-family: inherit;
+
+  &:hover {
+    background: var(--primary-soft2);
+  }
+}
+
+.user-pop {
+  right: 0;
+  width: 208px;
+  padding: 6px;
+
+  &__head {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 8px 10px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 6px;
+  }
+
+  &__avatar {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: var(--primary-soft);
+    color: var(--primary);
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    font-weight: 650;
+    flex: 0 0 30px;
+  }
+
+  &__info {
+    min-width: 0;
+  }
+
+  &__name {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__mail {
+    font-size: 10.5px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__hint {
+    padding: 8px;
+    font-size: 11.5px;
+    color: var(--muted-2);
+  }
+
+  &__item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--text-2);
+    font-size: 12.5px;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--hover-bg);
+      color: var(--text);
+    }
+
+    &--danger:hover {
+      background: var(--red-soft);
+      color: var(--red);
+    }
+  }
 }
 
 .pop {

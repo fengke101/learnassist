@@ -3,6 +3,12 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 
 export const routes: RouteRecordRaw[] = [
   {
+    path: '/login',
+    name: 'login',
+    component: () => import('@/views/LoginView.vue'),
+    meta: { title: '登录', public: true },
+  },
+  {
     path: '/',
     component: AppLayout,
     children: [
@@ -18,6 +24,12 @@ export const routes: RouteRecordRaw[] = [
       { path: 'review', name: 'review', component: () => import('@/views/ReviewView.vue'), meta: { title: '复习' } },
       { path: 'stats', name: 'stats', component: () => import('@/views/StatsView.vue'), meta: { title: '学习统计' } },
       { path: 'settings', name: 'settings', component: () => import('@/views/SettingsView.vue'), meta: { title: '设置' } },
+      {
+        path: 'profile',
+        name: 'profile',
+        component: () => import('@/views/PlaceholderView.vue'),
+        meta: { title: '个人中心' },
+      },
       { path: 'help', name: 'help', component: () => import('@/views/HelpView.vue'), meta: { title: '帮助' } },
     ],
   },
@@ -33,6 +45,18 @@ const router = createRouter({
   history: createWebHistory(),
   routes,
   scrollBehavior: () => ({ top: 0 }),
+})
+
+/**
+ * 登录守卫。原型阶段不强制登录，只有标了 requiresAuth 的路由才拦截。
+ * 接入后端后把 meta.requiresAuth 加到业务页即可整体生效。
+ */
+router.beforeEach(async (to) => {
+  if (to.meta.requiresAuth !== true) return true
+  const { useAuthStore } = await import('@/stores/auth')
+  const auth = useAuthStore()
+  if (auth.isLoggedIn) return true
+  return { name: 'login', query: { redirect: to.fullPath } }
 })
 
 router.afterEach((to) => {

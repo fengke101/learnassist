@@ -147,6 +147,35 @@ export interface CostPoint {
   tokens: number
 }
 
+/* ==================== 账号 ==================== */
+
+export interface AuthUser {
+  id: number
+  username: string
+  email?: string
+  /** 头像上显示的文字，取用户名首字 */
+  initials?: string
+  createdAt?: string
+}
+
+export interface LoginPayload {
+  username: string
+  password: string
+}
+
+export interface RegisterPayload {
+  username: string
+  password: string
+  email?: string
+}
+
+export interface AuthResult {
+  accessToken: string
+  refreshToken: string
+  expiresIn: number
+  user: AuthUser
+}
+
 /* ==================== 反馈 ==================== */
 
 export type FeedbackType = 'bug' | 'suggestion' | 'other'
