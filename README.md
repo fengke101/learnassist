@@ -15,10 +15,7 @@
 ```
 learnassist/
 ├── frontend/          Vue 3 + TypeScript + Vite
-├── backend/           Spring Boot 3 + Java 17 + Maven
-├── docs/              技术文档（契约、前后端落地文档）
-├── design/            设计系统与页面原型
-└── ai-log/            AI 辅助编程的决策记录（内部使用）
+└── backend/           Spring Boot 3 + Java 17 + Maven
 ```
 
 ## 快速开始
@@ -38,14 +35,14 @@ cd backend
 mvn spring-boot:run  # http://localhost:8080
 ```
 
-后端默认使用 `dev` profile（H2 内存库），无需装数据库即可启动：
+后端默认使用 `dev` profile（H2 内存库），无需安装数据库即可启动：
 
 ```bash
 curl http://localhost:8080/api/health
 # {"code":0,"message":"ok","data":{"status":"UP"},...}
 ```
 
-切换 PostgreSQL：`mvn spring-boot:run -Dspring-boot.run.profiles=prod`（需先配好 `application-prod.yml` 中的连接信息）。
+切换 PostgreSQL：`mvn spring-boot:run -Dspring-boot.run.profiles=prod`（需先在 `application-prod.yml` 配好连接信息）。
 
 ## 团队协作约定
 
@@ -56,8 +53,10 @@ curl http://localhost:8080/api/health
 | 提交粒度 | **小步提交**，一个功能一次。不要攒到最后一次性推送 |
 | 代码检查 | 提交前跑 `npm run typecheck`（前端）或 `mvn -q compile`（后端） |
 
-## 相关文档
+## 技术栈
 
-- [接口契约](docs/00-总览与接口契约.md)
-- [前端落地技术文档](docs/01-前端落地技术文档.md)
-- [设计系统](design/design-system.md)
+| 层 | 选型 |
+|---|---|
+| 前端 | Vue 3.4 · TypeScript 5.4 · Vite 5 · Pinia · Vue Router 4 · Element Plus · Axios |
+| 后端 | Java 17 · Spring Boot 3.2 · MyBatis-Plus · PostgreSQL 16 + pgvector · Maven |
+| 开发库 | H2 内存库（dev profile） |
