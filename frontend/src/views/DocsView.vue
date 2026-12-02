@@ -29,6 +29,14 @@ const { data: pageData, loading, error, reload } = useAsync(
   { records: [] as DocumentItem[], total: 0, page: 1, size: 12 },
 )
 
+/** 区分「一份都没有」和「筛选没匹配到」 */
+const hasFilter = computed(() => !!keyword.value.trim() || activeTab.value !== '全部')
+
+function clearFilter() {
+  activeTab.value = '全部'
+  keyword.value = ''
+}
+
 watch([activeTab, keyword], () => {
   void reload()
 })
@@ -90,11 +98,25 @@ watch([activeTab, keyword], () => {
     </div>
 
     <div v-else-if="!pageData.records.length" class="card">
-      <div class="empty">
-        <div class="empty__ico"><AppIcon name="folder" :size="24" /></div>
+      <div v-if="hasFilter" class="empty">
+        <div class="empty__ico"><AppIcon name="search" :size="24" /></div>
         <div class="empty__title">没有匹配的文档</div>
         <div class="empty__desc">换个关键词，或者清掉筛选条件试试。</div>
-        <button class="btn" @click="((activeTab = '全部'), (keyword = ''))">清空筛选</button>
+        <button class="btn" @click="clearFilter">清空筛选</button>
+      </div>
+
+      <div v-else class="empty empty--lg">
+        <div class="empty__ico"><AppIcon name="upload" :size="24" /></div>
+        <div class="empty__title">还没有任何资料</div>
+        <div class="empty__desc">
+          上传课件、课堂录音或板书照片。AI 会把它们整理成一份<br />
+          每个结论都能点回原文的笔记。
+        </div>
+        <div class="empty__actions">
+          <button class="btn btn--primary"><AppIcon name="upload" :size="14" />上传第一份资料</button>
+          <button class="btn">看看示例</button>
+        </div>
+        <div class="empty__hint">支持 PDF / PPTX / 图片 / 音频，单份最大 100MB</div>
       </div>
     </div>
 
@@ -307,6 +329,31 @@ watch([activeTab, keyword], () => {
   padding: 48px 20px;
   font-size: 12.5px;
   color: var(--muted);
+}
+
+.empty--lg {
+  padding: 60px 24px;
+
+  .empty__title {
+    font-size: 14.5px;
+  }
+
+  .empty__desc {
+    max-width: 400px;
+    line-height: 1.85;
+  }
+}
+
+.empty__actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.empty__hint {
+  font-size: 10.5px;
+  color: var(--muted-2);
+  margin-top: 2px;
 }
 
 .sk {

@@ -1,30 +1,28 @@
 import { http } from '../client'
-import { USE_MOCK, mockDelay } from '../config'
+import { DATA_SOURCE, mockDelay } from '../config'
 import { MOCK_LLM_CONFIGS, MOCK_PROVIDER_PRESETS } from '../mock/data'
 import type { ConnectionTestResult, LlmConfig, ProviderPreset } from '@/types/models'
 
 export const llmConfigApi = {
-  /** 已配置的模型列表（apiKey 已脱敏） */
   async list(): Promise<LlmConfig[]> {
-    if (USE_MOCK) {
+    if (DATA_SOURCE === 'mock') {
       await mockDelay(180)
       return MOCK_LLM_CONFIGS
     }
+    if (DATA_SOURCE === 'empty') return []
     return http.get<LlmConfig[]>('/api/llm-configs')
   },
 
-  /** 内置厂商预设 */
+  /** 厂商预设是前端常量，不依赖后端 */
   async presets(): Promise<ProviderPreset[]> {
-    if (USE_MOCK) {
-      await mockDelay(140)
-      return MOCK_PROVIDER_PRESETS
+    if (DATA_SOURCE === 'api') {
+      return http.get<ProviderPreset[]>('/api/llm-configs/presets')
     }
-    return http.get<ProviderPreset[]>('/api/llm-configs/presets')
+    return MOCK_PROVIDER_PRESETS
   },
 
-  /** 测试连接 */
   async test(id: number): Promise<ConnectionTestResult> {
-    if (USE_MOCK) {
+    if (DATA_SOURCE === 'mock') {
       await mockDelay(700)
       return {
         ok: true,
@@ -36,6 +34,7 @@ export const llmConfigApi = {
         capabilities: { stream: true, jsonMode: true, systemRole: true, toolCall: false },
       }
     }
+    if (DATA_SOURCE === 'empty') throw new Error('还没有保存任何配置')
     return http.post<ConnectionTestResult>(`/api/llm-configs/${id}/test`)
   },
 }

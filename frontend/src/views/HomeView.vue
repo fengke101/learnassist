@@ -472,12 +472,14 @@ onMounted(async () => {
 
 .state {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  padding: 34px 20px;
+  gap: 12px;
+  padding: 40px 20px;
   font-size: 12.5px;
   color: var(--muted);
+  text-align: center;
 }
 
 .sk {

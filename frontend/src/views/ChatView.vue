@@ -1,12 +1,25 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { conversationApi } from '@/api/modules/conversation'
 import { useAsync } from '@/composables/useAsync'
+import { useLayoutStore } from '@/stores/layout'
 import { formatUsage, helpLevelText } from '@/utils/doc'
 import type { ChatMessage, Conversation } from '@/types/models'
 
+/** 空对话时的引导问题（纯 UI 文案，不是业务数据） */
+const SUGGESTIONS = [
+  '进程调度和线程调度有什么区别？',
+  '红黑树删除为什么分三种情况？',
+  '时间片轮转的时间片设多大合适？',
+]
+
+const layout = useLayoutStore()
 const draft = ref('')
+
+// 对话页中间的对话区已经承担了 AI 交互，右侧面板在这里是重复的
+onMounted(() => layout.setAiAvailable(false))
+onUnmounted(() => layout.setAiAvailable(true))
 
 const { data: conversations, loading: loadingConversations } = useAsync<Conversation[]>(
   () => conversationApi.list(),
@@ -66,8 +79,18 @@ const currentConversation = computed(() =>
           <button class="btn btn--sm" @click="reloadMessages()">重试</button>
         </div>
 
-        <div v-else-if="!messages.length" class="state">
-          <span>{{ loadingConversations ? '正在加载会话…' : '这个会话还没有消息' }}</span>
+        <div v-else-if="!messages.length" class="welcome">
+          <div class="welcome__ico"><AppIcon name="chat" :size="24" /></div>
+          <div class="welcome__title">
+            {{ loadingConversations ? '正在加载…' : '开始一个新对话' }}
+          </div>
+          <div class="welcome__desc">
+            从你卡住的地方问起，而不是"帮我总结一下"。<br />
+            回答会附带原文出处，点击即可跳回去核对。
+          </div>
+          <div class="welcome__suggest">
+            <button v-for="q in SUGGESTIONS" :key="q" class="sugg">{{ q }}</button>
+          </div>
         </div>
 
         <div
@@ -291,6 +314,68 @@ const currentConversation = computed(() =>
   padding: 48px 20px;
   font-size: 12.5px;
   color: var(--muted);
+}
+
+.welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 76px 24px;
+  text-align: center;
+  height: 100%;
+
+  &__ico {
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
+    background: var(--sunken);
+    color: var(--muted-2);
+    display: grid;
+    place-items: center;
+    margin-bottom: 4px;
+  }
+
+  &__title {
+    font-size: 15px;
+    font-weight: 650;
+    color: var(--text);
+  }
+
+  &__desc {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.9;
+    max-width: 420px;
+  }
+
+  &__suggest {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    justify-content: center;
+    margin-top: 8px;
+    max-width: 520px;
+  }
+}
+
+.sugg {
+  font-size: 11.5px;
+  padding: 7px 13px;
+  border-radius: 16px;
+  border: 1px solid var(--line-2);
+  background: var(--card);
+  color: var(--text-2);
+  font-family: inherit;
+  cursor: pointer;
+  transition: 0.14s;
+
+  &:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+    background: var(--primary-soft);
+  }
 }
 
 .loading-rows {

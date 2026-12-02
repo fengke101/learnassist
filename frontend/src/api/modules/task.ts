@@ -1,15 +1,15 @@
 import { http } from '../client'
-import { USE_MOCK, mockDelay } from '../config'
+import { DATA_SOURCE, mockDelay } from '../config'
 import { MOCK_TASKS } from '../mock/data'
 import type { TaskItem } from '@/types/models'
 
 export const taskApi = {
-  /** 正在后台执行的任务（解析、向量化等） */
   async running(): Promise<TaskItem[]> {
-    if (USE_MOCK) {
+    if (DATA_SOURCE === 'mock') {
       await mockDelay(140)
       return MOCK_TASKS
     }
+    if (DATA_SOURCE === 'empty') return []
     return http.get<TaskItem[]>('/api/tasks/running')
   },
 }

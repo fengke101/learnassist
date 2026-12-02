@@ -1,8 +1,15 @@
 /**
- * 是否使用本地 mock 数据。后端接口就绪后，把 .env 里 VITE_USE_MOCK 设为 false，
- * 各 api 模块会自动改走真实请求，组件无需改动。
+ * 数据源模式：
+ *   mock  —— 使用 api/mock/data.ts 里的假数据，用于看页面有内容时的样子
+ *   empty —— 返回空集合，用于看页面骨架与空态（当前默认）
+ *   api   —— 走真实后端接口
+ *
+ * 在 .env 里改 VITE_DATA_SOURCE 即可切换，组件无需改动。
  */
-export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
+export type DataSource = 'mock' | 'empty' | 'api'
+
+export const DATA_SOURCE: DataSource =
+  (import.meta.env.VITE_DATA_SOURCE as DataSource | undefined) ?? 'empty'
 
 /** 模拟网络延迟，让 loading 态在开发时可见 */
 export const mockDelay = (ms = 240) => new Promise<void>((resolve) => setTimeout(resolve, ms))
