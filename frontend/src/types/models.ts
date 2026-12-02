@@ -20,6 +20,8 @@ export interface DocumentItem {
   /** 解析/向量化进度 0-100 */
   progress?: number
   chunkCount?: number
+  /** 文件体积（字节），用于排序与展示 */
+  sizeBytes?: number
   updatedAt: string
 }
 
@@ -29,11 +31,15 @@ export interface Course {
   docCount: number
 }
 
+/** 文档列表排序方式 */
+export type DocSortKey = 'updated' | 'name' | 'size'
+
 export interface DocQuery {
   keyword?: string
   courseId?: number
   status?: DocStatus
   type?: DocType
+  sort?: DocSortKey
   page?: number
   size?: number
 }

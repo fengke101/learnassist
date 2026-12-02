@@ -16,18 +16,18 @@ import type {
 } from '@/types/models'
 
 export const MOCK_DOCUMENTS: DocumentItem[] = [
-  { id: 1, title: '第3章 操作系统-进程调度.pdf', type: 'PDF', status: 'READY', pageCount: 42, chunkCount: 186, updatedAt: '今天 14:32' },
-  { id: 2, title: '数据结构-红黑树课堂录音.m4a', type: 'AUDIO', status: 'PARSING', durationSec: 3480, progress: 62, updatedAt: '今天 13:08' },
-  { id: 3, title: '线性代数-矩阵分解.pptx', type: 'PPTX', status: 'READY', pageCount: 28, chunkCount: 94, updatedAt: '昨天 20:18' },
-  { id: 4, title: '概率论-大数定律.pdf', type: 'PDF', status: 'READY', pageCount: 36, chunkCount: 121, updatedAt: '昨天 16:05' },
-  { id: 5, title: '计算机网络-TCP三次握手.docx', type: 'DOCX', status: 'READY', pageCount: 18, chunkCount: 63, updatedAt: '5月20日' },
-  { id: 6, title: '英语-学术写作句型.pdf', type: 'PDF', status: 'FAILED', pageCount: 24, updatedAt: '5月19日' },
-  { id: 7, title: '高等数学-级数收敛.pdf', type: 'PDF', status: 'READY', pageCount: 52, chunkCount: 214, updatedAt: '5月18日' },
-  { id: 8, title: '物理-电磁感应板书.jpg', type: 'IMAGE', status: 'READY', chunkCount: 42, updatedAt: '5月18日' },
-  { id: 9, title: '操作系统-内存管理.pptx', type: 'PPTX', status: 'PARSING', pageCount: 34, progress: 38, updatedAt: '今天 14:50' },
-  { id: 10, title: '数据结构-图论算法.pdf', type: 'PDF', status: 'READY', pageCount: 48, chunkCount: 198, updatedAt: '5月17日' },
-  { id: 11, title: '马克思主义原理-复习提纲.pdf', type: 'PDF', status: 'READY', pageCount: 30, chunkCount: 88, updatedAt: '5月16日' },
-  { id: 12, title: '算法导论-动态规划录音.m4a', type: 'AUDIO', status: 'READY', durationSec: 2640, chunkCount: 152, updatedAt: '5月15日' },
+  { id: 1, title: '第3章 操作系统-进程调度.pdf', type: 'PDF', status: 'READY', pageCount: 42, chunkCount: 186, sizeBytes: 2202009, updatedAt: '今天 14:32' },
+  { id: 2, title: '数据结构-红黑树课堂录音.m4a', type: 'AUDIO', status: 'PARSING', durationSec: 3480, progress: 62, sizeBytes: 65011712, updatedAt: '今天 13:08' },
+  { id: 3, title: '线性代数-矩阵分解.pptx', type: 'PPTX', status: 'READY', pageCount: 28, chunkCount: 94, sizeBytes: 5662310, updatedAt: '昨天 20:18' },
+  { id: 4, title: '概率论-大数定律.pdf', type: 'PDF', status: 'READY', pageCount: 36, chunkCount: 121, sizeBytes: 3355443, updatedAt: '昨天 16:05' },
+  { id: 5, title: '计算机网络-TCP三次握手.docx', type: 'DOCX', status: 'READY', pageCount: 18, chunkCount: 63, sizeBytes: 1048576, updatedAt: '5月20日' },
+  { id: 6, title: '英语-学术写作句型.pdf', type: 'PDF', status: 'FAILED', pageCount: 24, sizeBytes: 9123184, updatedAt: '5月19日' },
+  { id: 7, title: '高等数学-级数收敛.pdf', type: 'PDF', status: 'READY', pageCount: 52, chunkCount: 214, sizeBytes: 4718592, updatedAt: '5月18日' },
+  { id: 8, title: '物理-电磁感应板书.jpg', type: 'IMAGE', status: 'READY', chunkCount: 42, sizeBytes: 12582912, updatedAt: '5月18日' },
+  { id: 9, title: '操作系统-内存管理.pptx', type: 'PPTX', status: 'PARSING', pageCount: 34, progress: 38, sizeBytes: 19487334, updatedAt: '今天 14:50' },
+  { id: 10, title: '数据结构-图论算法.pdf', type: 'PDF', status: 'READY', pageCount: 48, chunkCount: 198, sizeBytes: 8388608, updatedAt: '5月17日' },
+  { id: 11, title: '马克思主义原理-复习提纲.pdf', type: 'PDF', status: 'READY', pageCount: 30, chunkCount: 88, sizeBytes: 2516582, updatedAt: '5月16日' },
+  { id: 12, title: '算法导论-动态规划录音.m4a', type: 'AUDIO', status: 'READY', durationSec: 2640, chunkCount: 152, sizeBytes: 44040192, updatedAt: '5月15日' },
 ]
 
 export const MOCK_COURSES: Course[] = [

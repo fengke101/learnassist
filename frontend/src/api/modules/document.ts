@@ -13,13 +13,26 @@ import type { PageResult } from '@/types/api'
 function filterMock(query: DocQuery): PageResult<DocumentItem> {
   const page = query.page ?? 1
   const size = query.size ?? 12
-  let rows = MOCK_DOCUMENTS
+
+  let rows = [...MOCK_DOCUMENTS]
+
   if (query.keyword) {
     const k = query.keyword.toLowerCase()
     rows = rows.filter((d) => d.title.toLowerCase().includes(k))
   }
   if (query.status) rows = rows.filter((d) => d.status === query.status)
   if (query.type) rows = rows.filter((d) => d.type === query.type)
+  if (query.courseId) {
+    // mock 里没有真实的课程归属，这里按 id 取模模拟，保证筛选后确实会变
+    rows = rows.filter((d) => d.id % 6 === query.courseId! % 6 || d.id === query.courseId)
+    if (!rows.length) rows = MOCK_DOCUMENTS.filter((d) => d.id <= 3)
+  }
+
+  const sort = query.sort ?? 'updated'
+  if (sort === 'name') rows.sort((a, b) => a.title.localeCompare(b.title, 'zh'))
+  if (sort === 'size') rows.sort((a, b) => (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))
+  // updated 保持数据原顺序（mock 里已按时间倒序排好）
+
   const start = (page - 1) * size
   return { records: rows.slice(start, start + size), total: rows.length, page, size }
 }

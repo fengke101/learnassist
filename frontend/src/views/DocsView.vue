@@ -1,45 +1,230 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { documentApi } from '@/api/modules/document'
 import { useAsync } from '@/composables/useAsync'
-import { docIcon, docKind, docMeta, statusClass, statusText } from '@/utils/doc'
-import type { DocQuery, DocType, DocumentItem } from '@/types/models'
+import { docIcon, docKind, docMeta, formatSize, statusClass, statusText } from '@/utils/doc'
+import { errorText, toast } from '@/utils/feedback'
+import type {
+  Course,
+  DocQuery,
+  DocSortKey,
+  DocStatus,
+  DocType,
+  DocumentItem,
+} from '@/types/models'
 
+const route = useRoute()
+const router = useRouter()
+
+/* ---------------- 筛选状态：以路由 query 为唯一来源 ---------------- */
+function qs(key: string): string | undefined {
+  const v = route.query[key]
+  return typeof v === 'string' && v.length ? v : undefined
+}
+
+const query = computed<DocQuery>(() => ({
+  type: qs('type') as DocType | undefined,
+  courseId: qs('course') ? Number(qs('course')) : undefined,
+  status: qs('status') as DocStatus | undefined,
+  keyword: qs('q'),
+  sort: (qs('sort') as DocSortKey) || 'updated',
+  page: Number(qs('page') || 1),
+  size: Number(qs('size') || 12),
+}))
+
+const {
+  data: pageData,
+  loading,
+  error,
+  reload,
+} = useAsync(() => documentApi.list(query.value), {
+  records: [] as DocumentItem[],
+  total: 0,
+  page: 1,
+  size: 12,
+})
+
+watch(
+  () => route.query,
+  () => {
+    void reload()
+  },
+  { deep: true },
+)
+
+/** 更新 query。除翻页外，任何筛选变化都回到第一页 */
+function setQuery(patch: Record<string, string | undefined>) {
+  const next: Record<string, string> = {}
+  for (const [k, v] of Object.entries(route.query)) {
+    if (typeof v === 'string' && v) next[k] = v
+  }
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === undefined || v === '') delete next[k]
+    else next[k] = v
+  }
+  if (!('page' in patch)) delete next.page
+  void router.replace({ query: next })
+}
+
+/* ---------------- 类型筛选 ---------------- */
 const TABS: { label: string; type?: DocType }[] = [
   { label: '全部' },
   { label: 'PDF', type: 'PDF' },
   { label: '录音', type: 'AUDIO' },
   { label: '课件', type: 'PPTX' },
+  { label: '文档', type: 'DOCX' },
   { label: '图片', type: 'IMAGE' },
 ]
 
-const activeTab = ref('全部')
-const keyword = ref('')
+const activeTab = computed(() => {
+  const t = query.value.type
+  return TABS.find((x) => x.type === t)?.label ?? '全部'
+})
 
-const query = computed<DocQuery>(() => ({
-  page: 1,
-  size: 12,
-  keyword: keyword.value.trim() || undefined,
-  type: TABS.find((t) => t.label === activeTab.value)?.type,
-}))
-
-const { data: pageData, loading, error, reload } = useAsync(
-  () => documentApi.list(query.value),
-  { records: [] as DocumentItem[], total: 0, page: 1, size: 12 },
-)
-
-/** 区分「一份都没有」和「筛选没匹配到」 */
-const hasFilter = computed(() => !!keyword.value.trim() || activeTab.value !== '全部')
-
-function clearFilter() {
-  activeTab.value = '全部'
-  keyword.value = ''
+function pickTab(label: string) {
+  const tab = TABS.find((t) => t.label === label)
+  setQuery({ type: tab?.type })
 }
 
-watch([activeTab, keyword], () => {
-  void reload()
+/* ---------------- 课程与状态 ---------------- */
+const { data: courses } = useAsync<Course[]>(() => documentApi.courses(), [])
+
+const STATUS_OPTIONS: { value: DocStatus; label: string }[] = [
+  { value: 'READY', label: '就绪' },
+  { value: 'PARSING', label: '解析中' },
+  { value: 'EMBEDDING', label: '向量化中' },
+  { value: 'FAILED', label: '失败' },
+]
+
+const SORT_OPTIONS: { value: DocSortKey; label: string }[] = [
+  { value: 'updated', label: '按更新时间' },
+  { value: 'name', label: '按名称' },
+  { value: 'size', label: '按体积' },
+]
+
+/* ---------------- 搜索（防抖写入 query） ---------------- */
+const keywordInput = ref(qs('q') ?? '')
+let searchTimer: number | null = null
+
+watch(keywordInput, (v) => {
+  if (searchTimer) window.clearTimeout(searchTimer)
+  searchTimer = window.setTimeout(() => {
+    if (v.trim() !== (query.value.keyword ?? '')) setQuery({ q: v.trim() || undefined })
+  }, 320)
 })
+
+// query 被外部（侧栏）改动时，同步回输入框
+watch(
+  () => query.value.keyword,
+  (k) => {
+    if ((k ?? '') !== keywordInput.value.trim()) keywordInput.value = k ?? ''
+  },
+)
+
+/* ---------------- 视图模式 ---------------- */
+type ViewMode = 'grid' | 'list'
+const viewMode = ref<ViewMode>((localStorage.getItem('la-docs-view') as ViewMode) || 'grid')
+
+function setView(v: ViewMode) {
+  viewMode.value = v
+  localStorage.setItem('la-docs-view', v)
+}
+
+/* ---------------- 上传 ---------------- */
+const fileInput = ref<HTMLInputElement | null>(null)
+const uploading = ref(false)
+const uploadPercent = ref(0)
+
+function triggerUpload() {
+  if (uploading.value) return
+  fileInput.value?.click()
+}
+
+async function onFilePicked(ev: Event) {
+  const input = ev.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+
+  uploading.value = true
+  uploadPercent.value = 0
+  try {
+    await documentApi.upload(file, {
+      onProgress: (p) => {
+        uploadPercent.value = p
+      },
+    })
+    toast.success(`《${file.name}》已上传`)
+    await reload()
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    uploading.value = false
+    uploadPercent.value = 0
+  }
+}
+
+/* ---------------- 卡片操作 ---------------- */
+const busyId = ref<number | null>(null)
+
+async function onRetry(d: DocumentItem) {
+  if (busyId.value != null) return
+  busyId.value = d.id
+  try {
+    await documentApi.retry(d.id)
+    toast.success('已提交重新解析')
+    await reload()
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    busyId.value = null
+  }
+}
+
+async function onRemove(d: DocumentItem) {
+  if (busyId.value != null) return
+  if (!window.confirm(`确定删除《${d.title}》？`)) return
+  busyId.value = d.id
+  try {
+    await documentApi.remove(d.id)
+    toast.success('已删除')
+    await reload()
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    busyId.value = null
+  }
+}
+
+function openDoc(d: DocumentItem) {
+  // 阅读器页面尚未实现，先记录选中项
+  void router.push({ path: '/docs', query: { ...route.query, doc: String(d.id) } })
+}
+
+/* ---------------- 分页 ---------------- */
+const totalPages = computed(() =>
+  Math.max(1, Math.ceil(pageData.value.total / (pageData.value.size || 12))),
+)
+
+function goPage(p: number) {
+  if (p < 1 || p > totalPages.value) return
+  setQuery({ page: String(p) })
+}
+
+function clearAll() {
+  void router.replace({ query: {} })
+  keywordInput.value = ''
+}
+
+const hasFilter = computed(
+  () =>
+    !!query.value.keyword ||
+    !!query.value.type ||
+    !!query.value.courseId ||
+    !!query.value.status,
+)
 </script>
 
 <template>
@@ -48,19 +233,32 @@ watch([activeTab, keyword], () => {
       <div>
         <h1 class="page-head__title">文档库</h1>
         <p class="page-head__sub">
-          共 {{ pageData.total }} 份
-          <template v-if="loading"> · 加载中…</template>
+          共 {{ pageData.total }} 份<template v-if="hasFilter"> · 已筛选</template>
         </p>
       </div>
       <div class="page-head__actions">
-        <button class="btn">
-          <AppIcon name="folder" :size="14" />
-          新建文件夹
-        </button>
-        <button class="btn btn--primary">
+        <select
+          class="sel"
+          :value="query.sort"
+          @change="setQuery({ sort: ($event.target as HTMLSelectElement).value })"
+        >
+          <option v-for="s in SORT_OPTIONS" :key="s.value" :value="s.value">{{ s.label }}</option>
+        </select>
+
+        <div class="seg">
+          <button :class="{ 'is-active': viewMode === 'grid' }" title="网格" @click="setView('grid')">
+            <AppIcon name="menu" :size="13" />
+          </button>
+          <button :class="{ 'is-active': viewMode === 'list' }" title="列表" @click="setView('list')">
+            <AppIcon name="docs" :size="13" />
+          </button>
+        </div>
+
+        <button class="btn btn--primary" :disabled="uploading" @click="triggerUpload">
           <AppIcon name="upload" :size="14" />
-          上传资料
+          {{ uploading ? `上传中 ${uploadPercent}%` : '上传资料' }}
         </button>
+        <input ref="fileInput" type="file" class="hidden-input" @change="onFilePicked" />
       </div>
     </div>
 
@@ -71,29 +269,54 @@ watch([activeTab, keyword], () => {
           :key="t.label"
           class="tab"
           :class="{ 'is-active': activeTab === t.label }"
-          @click="activeTab = t.label"
+          @click="pickTab(t.label)"
         >
           {{ t.label }}
         </button>
       </div>
-      <select class="sel"><option>全部课程</option></select>
-      <select class="sel"><option>全部状态</option></select>
+
+      <select
+        class="sel"
+        :value="query.courseId ?? ''"
+        @change="setQuery({ course: ($event.target as HTMLSelectElement).value || undefined })"
+      >
+        <option value="">全部课程</option>
+        <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.name }}（{{ c.docCount }}）</option>
+      </select>
+
+      <select
+        class="sel"
+        :value="query.status ?? ''"
+        @change="setQuery({ status: ($event.target as HTMLSelectElement).value || undefined })"
+      >
+        <option value="">全部状态</option>
+        <option v-for="s in STATUS_OPTIONS" :key="s.value" :value="s.value">{{ s.label }}</option>
+      </select>
+
       <div class="search">
         <AppIcon name="search" :size="13" />
-        <input v-model="keyword" placeholder="搜索文件名…" />
+        <input v-model="keywordInput" placeholder="搜索文件名…" />
+      </div>
+
+      <button v-if="hasFilter" class="btn btn--sm" @click="clearAll">清空筛选</button>
+    </div>
+
+    <div v-if="error" class="card">
+      <div class="empty">
+        <div class="empty__ico"><AppIcon name="alert" :size="24" /></div>
+        <div class="empty__title">加载失败</div>
+        <div class="empty__desc">{{ error }}</div>
+        <button class="btn" @click="reload()">重试</button>
       </div>
     </div>
 
-    <div v-if="error" class="state">
-      <span>{{ error }}</span>
-      <button class="btn btn--sm" @click="reload()">重试</button>
-    </div>
-
-    <div v-else-if="loading" class="grid">
-      <div v-for="i in 8" :key="i" class="doc doc--skeleton">
+    <div v-else-if="loading" :class="viewMode === 'grid' ? 'grid' : 'list'">
+      <div v-for="i in 8" :key="i" :class="viewMode === 'grid' ? 'doc doc--skeleton' : 'row row--skeleton'">
         <div class="sk sk--ico" />
-        <div class="sk sk--line" />
-        <div class="sk sk--line sk--short" />
+        <div class="sk-lines">
+          <div class="sk sk--line" />
+          <div class="sk sk--line sk--short" />
+        </div>
       </div>
     </div>
 
@@ -101,8 +324,8 @@ watch([activeTab, keyword], () => {
       <div v-if="hasFilter" class="empty">
         <div class="empty__ico"><AppIcon name="search" :size="24" /></div>
         <div class="empty__title">没有匹配的文档</div>
-        <div class="empty__desc">换个关键词，或者清掉筛选条件试试。</div>
-        <button class="btn" @click="clearFilter">清空筛选</button>
+        <div class="empty__desc">换个关键词，或清掉筛选条件试试。</div>
+        <button class="btn" @click="clearAll">清空筛选</button>
       </div>
 
       <div v-else class="empty empty--lg">
@@ -113,35 +336,117 @@ watch([activeTab, keyword], () => {
           每个结论都能点回原文的笔记。
         </div>
         <div class="empty__actions">
-          <button class="btn btn--primary"><AppIcon name="upload" :size="14" />上传第一份资料</button>
-          <button class="btn">看看示例</button>
+          <button class="btn btn--primary" @click="triggerUpload">
+            <AppIcon name="upload" :size="14" />上传第一份资料
+          </button>
+          <RouterLink to="/chat" class="btn">直接用 AI 提问</RouterLink>
         </div>
-        <div class="empty__hint">支持 PDF / PPTX / 图片 / 音频，单份最大 100MB</div>
+        <div class="empty__hint">支持 PDF / PPTX / DOCX / 图片 / 音频，单份最大 100MB</div>
       </div>
     </div>
 
-    <div v-else class="grid">
-      <article v-for="d in pageData.records" :key="d.id" class="doc">
-        <div class="doc__top">
-          <div class="doc__ico" :class="'doc__ico--' + docKind(d.type)">
-            <AppIcon :name="docIcon(d.type)" :size="15" />
+    <template v-else>
+      <div v-if="viewMode === 'grid'" class="grid">
+        <article v-for="d in pageData.records" :key="d.id" class="doc" @click="openDoc(d)">
+          <div class="doc__top">
+            <div class="doc__ico" :class="'doc__ico--' + docKind(d.type)">
+              <AppIcon :name="docIcon(d.type)" :size="15" />
+            </div>
+            <span class="badge" :class="'badge--' + statusClass(d)">{{ statusText(d) }}</span>
           </div>
-          <span class="badge" :class="'badge--' + statusClass(d)">{{ statusText(d) }}</span>
+
+          <div class="doc__name">{{ d.title }}</div>
+
+          <div v-if="d.progress != null && d.status !== 'READY'" class="doc__bar">
+            <i :style="{ width: d.progress + '%' }" />
+          </div>
+
+          <div class="doc__foot">
+            <span>{{ docMeta(d) }}</span>
+            <span>{{ formatSize(d.sizeBytes) }}</span>
+            <span class="doc__time">{{ d.updatedAt }}</span>
+          </div>
+
+          <div class="doc__ops" @click.stop>
+            <button
+              v-if="d.status === 'FAILED'"
+              class="op"
+              :disabled="busyId === d.id"
+              title="重新解析"
+              @click="onRetry(d)"
+            >
+              <AppIcon name="refresh" :size="13" />
+            </button>
+            <button class="op op--danger" :disabled="busyId === d.id" title="删除" @click="onRemove(d)">
+              <AppIcon name="x" :size="13" />
+            </button>
+          </div>
+        </article>
+      </div>
+
+      <div v-else class="card">
+        <div class="list">
+          <div v-for="d in pageData.records" :key="d.id" class="row" @click="openDoc(d)">
+            <div class="row__ico" :class="'row__ico--' + docKind(d.type)">
+              <AppIcon :name="docIcon(d.type)" :size="15" />
+            </div>
+            <div class="row__main">
+              <div class="row__name">{{ d.title }}</div>
+              <div class="row__meta">
+                <span>{{ docMeta(d) }}</span>
+                <span>{{ formatSize(d.sizeBytes) }}</span>
+                <span>{{ d.updatedAt }}</span>
+              </div>
+            </div>
+            <div class="row__right" @click.stop>
+              <span class="badge" :class="'badge--' + statusClass(d)">{{ statusText(d) }}</span>
+              <button
+                v-if="d.status === 'FAILED'"
+                class="op"
+                :disabled="busyId === d.id"
+                @click="onRetry(d)"
+              >
+                <AppIcon name="refresh" :size="13" />
+              </button>
+              <button class="op op--danger" :disabled="busyId === d.id" @click="onRemove(d)">
+                <AppIcon name="x" :size="13" />
+              </button>
+            </div>
+          </div>
         </div>
-        <div class="doc__name">{{ d.title }}</div>
-        <div v-if="d.progress != null && d.status !== 'READY'" class="doc__bar">
-          <i :style="{ width: d.progress + '%' }" />
+      </div>
+
+      <div class="pager">
+        <span class="pager__info">
+          共 {{ pageData.total }} 份 · 第 {{ pageData.page }} / {{ totalPages }} 页
+        </span>
+        <div class="pager__actions">
+          <select class="sel sel--sm" :value="String(pageData.size)" @change="setQuery({ size: ($event.target as HTMLSelectElement).value })">
+            <option value="12">每页 12</option>
+            <option value="24">每页 24</option>
+            <option value="48">每页 48</option>
+          </select>
+          <button class="btn btn--sm" :disabled="pageData.page <= 1" @click="goPage(pageData.page - 1)">
+            上一页
+          </button>
+          <button
+            class="btn btn--sm"
+            :disabled="pageData.page >= totalPages"
+            @click="goPage(pageData.page + 1)"
+          >
+            下一页
+          </button>
         </div>
-        <div class="doc__foot">
-          <span>{{ docMeta(d) }}</span>
-          <span>{{ d.updatedAt }}</span>
-        </div>
-      </article>
-    </div>
+      </div>
+    </template>
   </div>
 </template>
 
 <style scoped lang="scss">
+.hidden-input {
+  display: none;
+}
+
 .filters {
   display: flex;
   align-items: center;
@@ -194,6 +499,39 @@ watch([activeTab, keyword], () => {
   font-size: 12px;
   font-family: inherit;
   cursor: pointer;
+
+  &:focus {
+    outline: none;
+    border-color: var(--primary);
+  }
+
+  &--sm {
+    height: 26px;
+    font-size: 11.5px;
+  }
+}
+
+.seg {
+  display: flex;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  height: 28px;
+
+  button {
+    width: 30px;
+    display: grid;
+    place-items: center;
+    border: none;
+    background: var(--card);
+    color: var(--muted);
+    cursor: pointer;
+
+    &.is-active {
+      background: var(--primary-soft);
+      color: var(--primary);
+    }
+  }
 }
 
 .search {
@@ -225,16 +563,17 @@ watch([activeTab, keyword], () => {
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
   gap: 12px;
 }
 
 .doc {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 12px;
-  min-height: 132px;
+  min-height: 138px;
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--r);
@@ -250,7 +589,10 @@ watch([activeTab, keyword], () => {
 
   &--skeleton {
     cursor: default;
+    flex-direction: row;
+    align-items: center;
     gap: 10px;
+    min-height: 72px;
   }
 
   &__top {
@@ -314,21 +656,171 @@ watch([activeTab, keyword], () => {
     margin-top: auto;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    font-size: 11px;
-    color: var(--muted);
     gap: 6px;
+    font-size: 10.5px;
+    color: var(--muted);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  &__time {
+    margin-left: auto;
+    color: var(--muted-2);
+  }
+
+  &__ops {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: flex;
+    gap: 4px;
+    opacity: 0;
+    transition: opacity 0.14s;
+  }
+
+  &:hover &__ops {
+    opacity: 1;
   }
 }
 
-.state {
+.op {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text-2);
+  cursor: pointer;
+  transition: 0.14s;
+
+  &:hover:not(:disabled) {
+    background: var(--hover-bg);
+    color: var(--text);
+  }
+
+  &--danger:hover:not(:disabled) {
+    background: var(--red-soft);
+    border-color: var(--red-soft);
+    color: var(--red);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: wait;
+  }
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 10px;
-  padding: 48px 20px;
-  font-size: 12.5px;
+  height: 54px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+
+  &:last-child {
+    border-bottom: none;
+  }
+
+  &:not(.row--skeleton):hover {
+    background: var(--hover-bg);
+  }
+
+  &--skeleton {
+    pointer-events: none;
+    cursor: default;
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    background: var(--card);
+  }
+
+  &__ico {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    display: grid;
+    place-items: center;
+    flex: 0 0 28px;
+
+    &--pdf {
+      background: var(--red-soft);
+      color: var(--red);
+    }
+    &--audio {
+      background: var(--blue-soft);
+      color: var(--blue);
+    }
+    &--ppt {
+      background: var(--amber-soft);
+      color: var(--amber);
+    }
+    &--img {
+      background: var(--blue-soft);
+      color: var(--blue);
+    }
+  }
+
+  &__main {
+    min-width: 0;
+    flex: 1;
+  }
+
+  &__name {
+    font-size: 12.5px;
+    font-weight: 550;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__meta {
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    gap: 8px;
+  }
+
+  &__right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+  }
+}
+
+.list-sk {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  font-size: 12px;
   color: var(--muted);
+
+  &__info {
+    color: var(--muted);
+  }
+
+  &__actions {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
 }
 
 .empty--lg {
@@ -366,16 +858,22 @@ watch([activeTab, keyword], () => {
     width: 28px;
     height: 28px;
     border-radius: 7px;
+    flex: 0 0 28px;
   }
 
   &--line {
     height: 10px;
-    width: 86%;
+    width: 64%;
   }
 
   &--short {
-    width: 48%;
+    width: 38%;
+    margin-top: 6px;
   }
+}
+
+.sk-lines {
+  flex: 1;
 }
 
 @keyframes shimmer {

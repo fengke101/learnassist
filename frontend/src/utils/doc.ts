@@ -58,6 +58,15 @@ export function docMeta(doc: DocumentItem): string {
   return ''
 }
 
+/** 字节数 → 人类可读体积 */
+export function formatSize(bytes?: number): string {
+  if (!bytes || bytes <= 0) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`
+}
+
 /** 引用 → 展示锚点，例如 p.37 / 12:35 */
 export function formatAnchor(anchor: string): string {
   return anchor
