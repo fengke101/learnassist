@@ -14,8 +14,9 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5173,
       proxy: {
+        // 开发环境把 /api 转发到后端，前端不发跨域请求
         '/api': {
-          target: env.VITE_API_BASE || 'http://localhost:8080',
+          target: env.VITE_PROXY_TARGET || 'http://localhost:8080',
           changeOrigin: true,
         },
       },

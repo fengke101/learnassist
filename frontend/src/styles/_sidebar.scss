@@ -1,0 +1,124 @@
+/* 二级侧栏的通用结构。各 sidebar 子组件只写内容，样式复用这里。 */
+
+.sn-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 42px;
+  padding: 0 12px;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--muted);
+  letter-spacing: 0.6px;
+  border-bottom: 1px solid var(--line);
+
+  &__btn {
+    width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    border: none;
+    border-radius: 5px;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+
+    &:hover {
+      background: var(--hover-bg);
+      color: var(--text-2);
+    }
+  }
+}
+
+.sn-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.sn-group {
+  margin-bottom: 14px;
+}
+
+.sn-label {
+  font-size: 10.5px;
+  color: var(--muted-2);
+  font-weight: 600;
+  padding: 6px 8px 4px;
+  letter-spacing: 0.5px;
+}
+
+.sn-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 34px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background 0.14s;
+
+  &:hover {
+    background: var(--hover-bg);
+  }
+
+  &.is-active {
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-weight: 600;
+  }
+
+  &__ell {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__time {
+    font-size: 10.5px;
+    color: var(--muted-2);
+    flex: 0 0 auto;
+  }
+
+  svg {
+    flex: 0 0 auto;
+  }
+}
+
+.sn-new {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  margin: 8px 8px 10px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: var(--primary);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--primary-d);
+  }
+}
+
+.sn-note {
+  padding: 7px 8px;
+  font-size: 11px;
+  color: var(--muted-2);
+  line-height: 1.65;
+}

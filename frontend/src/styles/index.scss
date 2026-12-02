@@ -1,4 +1,6 @@
 @use './variables.scss';
+@use './ui.scss';
+@use './sidebar.scss';
 
 * {
   box-sizing: border-box;
@@ -27,7 +29,10 @@ a {
   text-decoration: none;
 }
 
-/* 滚动条 */
+button {
+  font-family: inherit;
+}
+
 ::-webkit-scrollbar {
   width: 9px;
   height: 9px;
