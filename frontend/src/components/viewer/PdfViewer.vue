@@ -111,12 +111,13 @@ function go(delta: number) {
     flex: 1;
     overflow-y: auto;
     background: #f0ece5;
-    padding: 22px 0 40px;
+    padding: 22px 20px 40px;
     min-height: 0;
   }
 
   &__inner {
-    width: 680px;
+    width: 100%;
+    max-width: 680px;
     margin: 0 auto;
     transform-origin: top center;
   }
@@ -159,7 +160,7 @@ function go(delta: number) {
   border: 1px solid #e6e0d6;
   border-radius: 2px;
   box-shadow: 0 1px 4px rgba(44, 40, 37, 0.08);
-  padding: 46px 54px 40px;
+  padding: 38px 44px 34px;
   margin-bottom: 20px;
   transition: box-shadow 0.3s, border-color 0.3s;
 

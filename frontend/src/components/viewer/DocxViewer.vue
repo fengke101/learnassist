@@ -30,13 +30,14 @@ const allBlocks = computed(() => props.content.pages.flatMap((p) => p.blocks))
     flex: 1;
     overflow-y: auto;
     background: #f0ece5;
-    padding: 22px 0 40px;
+    padding: 22px 20px 40px;
     min-height: 0;
   }
 }
 
 .sheet {
-  width: 700px;
+  width: 100%;
+  max-width: 700px;
   margin: 0 auto;
   background: #fff;
   border: 1px solid #e6e0d6;

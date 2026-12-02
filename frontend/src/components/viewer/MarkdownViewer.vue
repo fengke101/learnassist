@@ -30,13 +30,14 @@ const allBlocks = computed(() => props.content.pages.flatMap((p) => p.blocks))
     flex: 1;
     overflow-y: auto;
     background: var(--bg);
-    padding: 24px 0 40px;
+    padding: 24px 20px 40px;
     min-height: 0;
   }
 }
 
 .note {
-  width: 660px;
+  width: 100%;
+  max-width: 660px;
   margin: 0 auto;
   background: var(--card);
   border: 1px solid var(--line);

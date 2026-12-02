@@ -75,7 +75,7 @@ function jump(no: number) {
     flex: 1;
     overflow-y: auto;
     background: #f0ece5;
-    padding: 26px 0;
+    padding: 26px 20px;
     display: flex;
     align-items: flex-start;
     justify-content: center;
@@ -99,7 +99,8 @@ function jump(no: number) {
 }
 
 .slide {
-  width: 720px;
+  width: 100%;
+  max-width: 720px;
   aspect-ratio: 16 / 10;
   background: #fff;
   border: 1px solid #e6e0d6;
