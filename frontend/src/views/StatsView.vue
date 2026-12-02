@@ -1,29 +1,82 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import AppIcon from '@/components/base/AppIcon.vue'
+import LineChart from '@/components/charts/LineChart.vue'
 import { statsApi } from '@/api/modules/stats'
 import { useAsync } from '@/composables/useAsync'
-import type { OverviewStats } from '@/types/models'
+import type { StatsDetail, StatsRange } from '@/types/models'
 
-type Range = '7d' | '30d' | 'all'
-const range = ref<Range>('30d')
-const ranges: { key: Range; label: string }[] = [
+const ranges: { key: StatsRange; label: string }[] = [
   { key: '7d', label: '7 天' },
   { key: '30d', label: '30 天' },
   { key: 'all', label: '全部' },
 ]
 
-const { data: overview, loading } = useAsync<OverviewStats>(
-  () => statsApi.overview(),
-  { newDocsThisWeek: 0, totalChats: 0, independentRate: 0 },
-)
+const range = ref<StatsRange>('30d')
 
-const metrics = [
-  { key: 'chats', label: '累计提问', value: () => String(overview.value.totalChats), unit: '次', icon: 'chat', cls: 'chat' },
-  { key: 'rate', label: '独立完成率', value: () => String(overview.value.independentRate), unit: '%', icon: 'check', cls: 'ok' },
-  { key: 'docs', label: '文档处理', value: () => String(overview.value.newDocsThisWeek), unit: '份', icon: 'docs', cls: 'doc' },
-  { key: 'cost', label: '累计消耗', value: () => '0', unit: '元', icon: 'card', cls: 'cost' },
-]
+const {
+  data: detail,
+  loading,
+  error,
+  reload,
+} = useAsync<StatsDetail>(() => statsApi.detail(range.value), {
+  range: '30d',
+  overview: { newDocsThisWeek: 0, totalChats: 0, independentRate: 0 },
+  trend: [],
+  mastery: [],
+  cost: [],
+  totalCost: 0,
+  totalTokens: 0,
+})
+
+watch(range, () => {
+  void reload()
+})
+
+const metrics = computed(() => [
+  {
+    key: 'chats',
+    label: '累计提问',
+    value: String(detail.value.overview.totalChats),
+    unit: '次',
+    icon: 'chat',
+    cls: 'chat',
+  },
+  {
+    key: 'rate',
+    label: '独立完成率',
+    value: String(detail.value.overview.independentRate),
+    unit: '%',
+    icon: 'check',
+    cls: 'ok',
+  },
+  {
+    key: 'docs',
+    label: '本周新增资料',
+    value: String(detail.value.overview.newDocsThisWeek),
+    unit: '份',
+    icon: 'docs',
+    cls: 'doc',
+  },
+  {
+    key: 'cost',
+    label: '累计消耗',
+    value: detail.value.totalCost.toFixed(2),
+    unit: '元',
+    icon: 'card',
+    cls: 'cost',
+  },
+])
+
+const hasTrend = computed(() => detail.value.trend.length > 1)
+
+/** 柱状图最大高度基准 */
+const maxCost = computed(() => Math.max(0.01, ...detail.value.cost.map((c) => c.cost)))
+
+function barHeight(cost: number): string {
+  const ratio = cost / maxCost.value
+  return Math.max(4, Math.round(ratio * 100)) + 'px'
+}
 </script>
 
 <template>
@@ -33,7 +86,10 @@ const metrics = [
         <h1 class="page-head__title">学习统计</h1>
         <p class="page-head__sub">
           <template v-if="loading">正在汇总…</template>
-          <template v-else>还没有足够的数据 · 学习 3 天后开始生成趋势</template>
+          <template v-else-if="!hasTrend">还没有足够的数据 · 学习 3 天后开始生成趋势</template>
+          <template v-else>
+            近 {{ detail.trend.length }} 天 · 累计 {{ detail.totalTokens.toLocaleString() }} tokens
+          </template>
         </p>
       </div>
       <div class="page-head__actions">
@@ -51,39 +107,42 @@ const metrics = [
       </div>
     </div>
 
-    <section class="metrics">
-      <div v-for="m in metrics" :key="m.key" class="metric">
-        <div class="metric__ico" :class="'metric__ico--' + m.cls">
-          <AppIcon :name="m.icon" :size="15" />
-        </div>
-        <div class="metric__main">
-          <div class="metric__val">
-            {{ loading ? '—' : m.value() }}<span>{{ m.unit }}</span>
+    <div v-if="error" class="card">
+      <div class="empty">
+        <div class="empty__ico"><AppIcon name="alert" :size="24" /></div>
+        <div class="empty__title">统计加载失败</div>
+        <div class="empty__desc">{{ error }}</div>
+        <button class="btn" @click="reload()">重试</button>
+      </div>
+    </div>
+
+    <template v-else>
+      <section class="metrics">
+        <div v-for="m in metrics" :key="m.key" class="metric">
+          <div class="metric__ico" :class="'metric__ico--' + m.cls">
+            <AppIcon :name="m.icon" :size="15" />
           </div>
-          <div class="metric__label">{{ m.label }}</div>
+          <div class="metric__main">
+            <div class="metric__val" :class="{ 'is-skeleton': loading }">
+              {{ loading ? '—' : m.value }}<span>{{ m.unit }}</span>
+            </div>
+            <div class="metric__label">{{ m.label }}</div>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <section class="card chart-card">
-      <div class="chart-card__head">
-        <span class="chart-card__title">帮助强度 与 独立完成率</span>
-        <div class="legend">
-          <span class="legend__item"><i class="legend__line legend__line--primary" />独立完成率</span>
-          <span class="legend__item"><i class="legend__line legend__line--dash" />求助次数</span>
+      <section class="card chart-card">
+        <div class="chart-card__head">
+          <span class="chart-card__title">帮助强度 与 独立完成率</span>
+          <div class="legend">
+            <span class="legend__item"><i class="legend__line legend__line--primary" />独立完成率</span>
+            <span class="legend__item"><i class="legend__line legend__line--dash" />求助次数</span>
+          </div>
         </div>
-      </div>
 
-      <div class="chart-empty">
-        <svg class="chart-empty__axis" viewBox="0 0 680 210" preserveAspectRatio="none">
-          <line x1="42" y1="10" x2="42" y2="180" stroke="var(--line)" stroke-width="1" />
-          <line x1="42" y1="180" x2="660" y2="180" stroke="var(--line)" stroke-width="1" />
-          <line x1="42" y1="138" x2="660" y2="138" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 5" opacity="0.5" />
-          <line x1="42" y1="95" x2="660" y2="95" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 5" opacity="0.5" />
-          <line x1="42" y1="52" x2="660" y2="52" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 5" opacity="0.5" />
-        </svg>
-
-        <div class="chart-empty__body">
+        <div v-if="loading" class="chart-skeleton" />
+        <LineChart v-else-if="hasTrend" :points="detail.trend" :height="250" />
+        <div v-else class="chart-empty">
           <div class="chart-empty__ico"><AppIcon name="stats" :size="22" /></div>
           <div class="chart-empty__title">还没有可绘制的数据</div>
           <div class="chart-empty__desc">
@@ -91,33 +150,63 @@ const metrics = [
             后者持续上升，才说明工具真的帮到了你。
           </div>
         </div>
-      </div>
-    </section>
-
-    <div class="cols">
-      <section class="card">
-        <div class="block__head">
-          <span class="block__title">知识点掌握度</span>
-          <span class="block__sub">按薄弱排序</span>
-        </div>
-        <div class="empty empty--sm">
-          <div class="empty__desc">复习过至少一个知识点后，这里会按掌握度列出薄弱项。</div>
-        </div>
       </section>
 
-      <section class="card">
-        <div class="block__head">
-          <span class="block__title">最近 7 天消耗</span>
-          <span class="block__sub">0.00 元</span>
-        </div>
-        <div class="bars">
-          <div v-for="d in ['一', '二', '三', '四', '五', '六', '日']" :key="d" class="bars__col">
-            <div class="bars__bar" />
-            <span class="bars__label">{{ d }}</span>
+      <div class="cols">
+        <section class="card">
+          <div class="block__head">
+            <span class="block__title">知识点掌握度</span>
+            <span class="block__sub">按薄弱排序</span>
           </div>
-        </div>
-      </section>
-    </div>
+
+          <div v-if="loading" class="block__body">
+            <div v-for="i in 4" :key="i" class="sk-row" />
+          </div>
+
+          <div v-else-if="!detail.mastery.length" class="empty empty--sm">
+            <div class="empty__desc">复习过至少一个知识点后，这里会按掌握度列出薄弱项。</div>
+          </div>
+
+          <div v-else class="mastery">
+            <div v-for="m in detail.mastery" :key="m.name" class="mastery__row">
+              <span class="mastery__name">{{ m.name }}</span>
+              <span class="badge badge--wait">{{ m.subject }}</span>
+              <div class="mastery__bar">
+                <i :style="{ width: m.mastery + '%' }" :class="m.mastery < 60 ? 'is-weak' : ''" />
+              </div>
+              <span class="mastery__pct">{{ m.mastery }}%</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="block__head">
+            <span class="block__title">最近 7 天消耗</span>
+            <span class="block__sub">{{ detail.totalCost.toFixed(2) }} 元</span>
+          </div>
+
+          <div v-if="loading" class="block__body">
+            <div class="sk-row" />
+          </div>
+
+          <div v-else-if="!detail.cost.length" class="empty empty--sm">
+            <div class="empty__desc">还没有产生消耗。</div>
+          </div>
+
+          <div v-else>
+            <div class="bars">
+              <div v-for="c in detail.cost" :key="c.day" class="bars__col" :title="`${c.day} · ${c.cost} 元`">
+                <div class="bars__bar" :style="{ height: barHeight(c.cost) }" />
+                <span class="bars__label">{{ c.day }}</span>
+              </div>
+            </div>
+            <div class="bars__foot">
+              本周 {{ detail.totalCost.toFixed(2) }} 元 · {{ detail.totalTokens.toLocaleString() }} tokens
+            </div>
+          </div>
+        </section>
+      </div>
+    </template>
   </div>
 </template>
 
@@ -203,6 +292,10 @@ const metrics = [
       margin-left: 2px;
       font-weight: 500;
     }
+
+    &.is-skeleton {
+      color: var(--muted-2);
+    }
   }
 
   &__label {
@@ -262,28 +355,24 @@ const metrics = [
   }
 }
 
-.chart-empty {
-  position: relative;
+.chart-skeleton {
   height: 250px;
-  padding: 16px;
+  margin: 16px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--sunken) 25%, var(--head-bg) 45%, var(--sunken) 65%);
+  background-size: 220% 100%;
+  animation: shimmer 1.5s ease-in-out infinite;
+}
 
-  &__axis {
-    width: 100%;
-    height: 100%;
-    display: block;
-  }
-
-  &__body {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    text-align: center;
-    padding: 0 40px;
-  }
+.chart-empty {
+  height: 250px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  padding: 0 40px;
 
   &__ico {
     width: 44px;
@@ -340,8 +429,61 @@ const metrics = [
   margin-left: auto;
 }
 
-.empty--sm {
-  padding: 34px 24px;
+.block__body {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mastery {
+  padding: 10px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+
+  &__row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+
+  &__name {
+    width: 108px;
+    flex: 0 0 108px;
+    font-size: 12px;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__bar {
+    flex: 1;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--sunken);
+    overflow: hidden;
+
+    i {
+      display: block;
+      height: 100%;
+      border-radius: 3px;
+      background: var(--green);
+
+      &.is-weak {
+        background: var(--amber);
+      }
+    }
+  }
+
+  &__pct {
+    width: 32px;
+    text-align: right;
+    font-size: 11px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
 }
 
 .bars {
@@ -350,7 +492,7 @@ const metrics = [
   align-items: end;
   gap: 8px;
   height: 128px;
-  padding: 14px 16px 10px;
+  padding: 14px 16px 6px;
 
   &__col {
     display: flex;
@@ -364,14 +506,43 @@ const metrics = [
   &__bar {
     width: 100%;
     max-width: 22px;
-    height: 2px;
-    border-radius: 2px;
-    background: var(--sunken);
+    border-radius: 3px;
+    background: var(--primary);
+    opacity: 0.75;
+    transition: height 0.3s;
   }
 
   &__label {
     font-size: 10px;
     color: var(--muted-2);
+  }
+
+  &__foot {
+    padding: 0 16px 12px;
+    font-size: 10.5px;
+    color: var(--muted);
+    text-align: center;
+  }
+}
+
+.sk-row {
+  height: 12px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--sunken) 25%, var(--head-bg) 45%, var(--sunken) 65%);
+  background-size: 220% 100%;
+  animation: shimmer 1.5s ease-in-out infinite;
+}
+
+.empty--sm {
+  padding: 34px 24px;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
   }
 }
 </style>

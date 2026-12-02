@@ -124,6 +124,40 @@ export interface UploadOptions {
 /** 学习统计的时间范围 */
 export type StatsRange = '7d' | '30d' | 'all'
 
+/** 趋势图上的一个点 */
+export interface StatPoint {
+  date: string
+  /** 当天求助次数 */
+  helpCount: number
+  /** 当天独立完成率 0-100 */
+  independentRate: number
+}
+
+/** 知识点掌握度条目 */
+export interface MasteryItem {
+  name: string
+  subject: string
+  mastery: number
+}
+
+/** 每日消耗 */
+export interface CostPoint {
+  day: string
+  cost: number
+  tokens: number
+}
+
+/** 统计页的完整数据 */
+export interface StatsDetail {
+  range: StatsRange
+  overview: OverviewStats
+  trend: StatPoint[]
+  mastery: MasteryItem[]
+  cost: CostPoint[]
+  totalCost: number
+  totalTokens: number
+}
+
 export interface OverviewStats {
   /** 本周新增资料（不随时间范围变化） */
   newDocsThisWeek: number
