@@ -4,35 +4,16 @@ import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { documentApi } from '@/api/modules/document'
 import { useAsync } from '@/composables/useAsync'
+import { useDocFilters } from '@/composables/useDocFilters'
 import { docIcon, docKind, docMeta, formatSize, statusClass, statusText } from '@/utils/doc'
 import { errorText, toast } from '@/utils/feedback'
-import type {
-  Course,
-  DocQuery,
-  DocSortKey,
-  DocStatus,
-  DocType,
-  DocumentItem,
-} from '@/types/models'
+import type { Course, DocSortKey, DocStatus, DocType, DocumentItem } from '@/types/models'
 
 const route = useRoute()
 const router = useRouter()
 
-/* ---------------- 筛选状态：以路由 query 为唯一来源 ---------------- */
-function qs(key: string): string | undefined {
-  const v = route.query[key]
-  return typeof v === 'string' && v.length ? v : undefined
-}
-
-const query = computed<DocQuery>(() => ({
-  type: qs('type') as DocType | undefined,
-  courseId: qs('course') ? Number(qs('course')) : undefined,
-  status: qs('status') as DocStatus | undefined,
-  keyword: qs('q'),
-  sort: (qs('sort') as DocSortKey) || 'updated',
-  page: Number(qs('page') || 1),
-  size: Number(qs('size') || 12),
-}))
+/* ---------------- 筛选状态（与侧栏共享） ---------------- */
+const { query, setQuery, clearAll, hasFilter } = useDocFilters()
 
 const {
   data: pageData,
@@ -53,20 +34,6 @@ watch(
   },
   { deep: true },
 )
-
-/** 更新 query。除翻页外，任何筛选变化都回到第一页 */
-function setQuery(patch: Record<string, string | undefined>) {
-  const next: Record<string, string> = {}
-  for (const [k, v] of Object.entries(route.query)) {
-    if (typeof v === 'string' && v) next[k] = v
-  }
-  for (const [k, v] of Object.entries(patch)) {
-    if (v === undefined || v === '') delete next[k]
-    else next[k] = v
-  }
-  if (!('page' in patch)) delete next.page
-  void router.replace({ query: next })
-}
 
 /* ---------------- 类型筛选 ---------------- */
 const TABS: { label: string; type?: DocType }[] = [
@@ -105,7 +72,7 @@ const SORT_OPTIONS: { value: DocSortKey; label: string }[] = [
 ]
 
 /* ---------------- 搜索（防抖写入 query） ---------------- */
-const keywordInput = ref(qs('q') ?? '')
+const keywordInput = ref(query.value.keyword ?? '')
 let searchTimer: number | null = null
 
 watch(keywordInput, (v) => {
@@ -213,18 +180,10 @@ function goPage(p: number) {
   setQuery({ page: String(p) })
 }
 
-function clearAll() {
-  void router.replace({ query: {} })
+function resetAll() {
+  clearAll()
   keywordInput.value = ''
 }
-
-const hasFilter = computed(
-  () =>
-    !!query.value.keyword ||
-    !!query.value.type ||
-    !!query.value.courseId ||
-    !!query.value.status,
-)
 </script>
 
 <template>
@@ -298,7 +257,7 @@ const hasFilter = computed(
         <input v-model="keywordInput" placeholder="搜索文件名…" />
       </div>
 
-      <button v-if="hasFilter" class="btn btn--sm" @click="clearAll">清空筛选</button>
+      <button v-if="hasFilter" class="btn btn--sm" @click="resetAll">清空筛选</button>
     </div>
 
     <div v-if="error" class="card">
@@ -325,7 +284,7 @@ const hasFilter = computed(
         <div class="empty__ico"><AppIcon name="search" :size="24" /></div>
         <div class="empty__title">没有匹配的文档</div>
         <div class="empty__desc">换个关键词，或清掉筛选条件试试。</div>
-        <button class="btn" @click="clearAll">清空筛选</button>
+        <button class="btn" @click="resetAll">清空筛选</button>
       </div>
 
       <div v-else class="empty empty--lg">
