@@ -1,22 +1,74 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import AppIcon from '@/components/base/AppIcon.vue'
+import { llmConfigApi } from '@/api/modules/llmConfig'
+import { useAsync } from '@/composables/useAsync'
+import type { ConnectionTestResult, LlmConfig, LlmScope, ProviderPreset } from '@/types/models'
 
-const providers = [
-  { key: 'deepseek', name: 'DeepSeek', host: 'api.deepseek.com' },
-  { key: 'openai', name: 'OpenAI', host: 'api.openai.com' },
-  { key: 'dashscope', name: '阿里通义', host: 'dashscope.aliyuncs.com' },
-  { key: 'zhipu', name: '智谱 GLM', host: 'open.bigmodel.cn' },
-  { key: 'moonshot', name: 'Moonshot', host: 'api.moonshot.cn' },
-  { key: 'siliconflow', name: '硅基流动', host: 'api.siliconflow.cn' },
-  { key: 'ollama', name: '本地 Ollama', host: 'localhost:11434' },
-  { key: 'custom', name: '自定义', host: '' },
-]
+const { data: presets, loading: loadingPresets } = useAsync<ProviderPreset[]>(
+  () => llmConfigApi.presets(),
+  [],
+)
+const { data: configs, loading: loadingConfigs, reload: reloadConfigs } = useAsync<LlmConfig[]>(
+  () => llmConfigApi.list(),
+  [],
+)
 
-const picked = ref('deepseek')
-const scope = ref<'chat' | 'embed' | 'asr'>('chat')
-const baseUrl = ref('https://api.deepseek.com/v1')
-const apiKey = ref('sk-9f2a1c7e4b8d3f6a0e5c2b9d')
+const picked = ref<string>('deepseek')
+const form = reactive({
+  name: '',
+  scope: 'CHAT' as LlmScope,
+  baseUrl: '',
+  apiKey: '',
+  model: '',
+})
+
+const pickedPreset = computed(() => presets.value.find((p) => p.key === picked.value) ?? null)
+
+const modelOptions = computed(() => {
+  const p = pickedPreset.value
+  if (!p) return []
+  return form.scope === 'EMBED' ? p.embedModels : p.chatModels
+})
+
+// 选厂商时自动带出 Base URL 与默认模型。
+// immediate 让首屏也走一次：预设是异步加载的，等它到了要补填。
+watch(
+  [picked, () => form.scope, () => presets.value.length],
+  () => {
+    const p = pickedPreset.value
+    if (!p) return
+    form.baseUrl = p.baseUrl
+    if (!form.name) form.name = p.name
+    const models = form.scope === 'EMBED' ? p.embedModels : p.chatModels
+    form.model = models[0] ?? ''
+  },
+  { immediate: true },
+)
+
+const testing = ref(false)
+const testResult = ref<ConnectionTestResult | null>(null)
+const testError = ref('')
+
+async function onTest() {
+  const target = configs.value.find((c) => c.isDefault) ?? configs.value[0]
+  if (!target) {
+    testError.value = '还没有可测试的配置，先保存一个'
+    return
+  }
+  testing.value = true
+  testError.value = ''
+  try {
+    testResult.value = await llmConfigApi.test(target.id)
+  } catch (e) {
+    testError.value = e instanceof Error ? e.message : '连接失败'
+    testResult.value = null
+  } finally {
+    testing.value = false
+  }
+}
+
+const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', ASR: '语音' }
 </script>
 
 <template>
@@ -36,16 +88,21 @@ const apiKey = ref('sk-9f2a1c7e4b8d3f6a0e5c2b9d')
         <span class="block__title">选择厂商</span>
         <span class="block__sub">选中后自动填写 Base URL</span>
       </div>
-      <div class="providers">
+
+      <div v-if="loadingPresets" class="providers">
+        <div v-for="i in 8" :key="i" class="provider provider--skeleton"><span class="sk" /></div>
+      </div>
+
+      <div v-else class="providers">
         <button
-          v-for="p in providers"
+          v-for="p in presets"
           :key="p.key"
           class="provider"
           :class="{ 'is-active': picked === p.key }"
           @click="picked = p.key"
         >
           <span class="provider__name">{{ p.name }}</span>
-          <span class="provider__host">{{ p.host || '手动填写' }}</span>
+          <span class="provider__host">{{ p.baseUrl || '手动填写' }}</span>
         </button>
       </div>
     </section>
@@ -56,27 +113,32 @@ const apiKey = ref('sk-9f2a1c7e4b8d3f6a0e5c2b9d')
         <div class="form">
           <label class="field">
             <span>配置名称</span>
-            <input v-model="picked" class="input" />
+            <input v-model="form.name" class="input" :placeholder="pickedPreset?.name ?? '给这套配置起个名'" />
           </label>
 
           <label class="field">
             <span>用途</span>
             <div class="seg">
-              <button :class="{ 'is-active': scope === 'chat' }" @click="scope = 'chat'">对话</button>
-              <button :class="{ 'is-active': scope === 'embed' }" @click="scope = 'embed'">向量</button>
-              <button :class="{ 'is-active': scope === 'asr' }" @click="scope = 'asr'">语音</button>
+              <button
+                v-for="s in (['CHAT', 'EMBED', 'ASR'] as LlmScope[])"
+                :key="s"
+                :class="{ 'is-active': form.scope === s }"
+                @click="form.scope = s"
+              >
+                {{ scopeLabel[s] }}
+              </button>
             </div>
           </label>
 
           <label class="field">
             <span>Base URL</span>
-            <input v-model="baseUrl" class="input input--mono" />
+            <input v-model="form.baseUrl" class="input input--mono" />
           </label>
 
           <label class="field">
             <span>API Key</span>
             <div class="key-wrap">
-              <input v-model="apiKey" type="password" class="input input--mono" />
+              <input v-model="form.apiKey" type="password" class="input input--mono" placeholder="sk-…" />
               <span class="key-badge"><AppIcon name="shield" :size="11" />已加密</span>
             </div>
             <small class="hint">密钥使用 AES-256-GCM 加密存储，仅在调用时于内存解密</small>
@@ -84,67 +146,100 @@ const apiKey = ref('sk-9f2a1c7e4b8d3f6a0e5c2b9d')
 
           <label class="field">
             <span>模型</span>
-            <select class="input"><option>deepseek-chat</option><option>deepseek-reasoner</option></select>
+            <select v-model="form.model" class="input">
+              <option v-if="!modelOptions.length" value="">先选择厂商</option>
+              <option v-for="m in modelOptions" :key="m" :value="m">{{ m }}</option>
+            </select>
           </label>
 
           <div class="form__actions">
-            <button class="btn">测试连接</button>
+            <button class="btn" :disabled="testing" @click="onTest">
+              {{ testing ? '测试中…' : '测试连接' }}
+            </button>
             <button class="btn btn--primary">保存配置</button>
           </div>
+
+          <div v-if="testError" class="test-err">{{ testError }}</div>
         </div>
       </section>
 
       <div class="col-right">
         <section class="card block">
           <div class="block__head">
-            <span class="badge badge--ok">连接成功</span>
-            <span class="block__sub block__sub--right">延迟 412 ms</span>
+            <template v-if="testResult">
+              <span class="badge" :class="testResult.ok ? 'badge--ok' : 'badge--err'">
+                {{ testResult.ok ? '连接成功' : '连接失败' }}
+              </span>
+              <span class="block__sub block__sub--right">延迟 {{ testResult.latencyMs }} ms</span>
+            </template>
+            <template v-else>
+              <span class="block__title">连接测试</span>
+              <span class="block__sub block__sub--right">点左侧按钮开始</span>
+            </template>
           </div>
-          <div class="result">
-            <div class="result__row"><span>可用模型</span><b>deepseek-chat、deepseek-reasoner</b></div>
-            <div class="result__row"><span>最小调用</span><b>输入 12 / 输出 8 tokens</b></div>
-            <div class="result__row"><span>试调用消耗</span><b>约 0.0001 元</b></div>
+
+          <div v-if="testResult" class="result">
+            <div class="result__row"><span>可用模型</span><b>{{ testResult.models.join('、') }}</b></div>
+            <div class="result__row">
+              <span>最小调用</span><b>输入 {{ testResult.tokenIn }} / 输出 {{ testResult.tokenOut }} tokens</b>
+            </div>
+            <div class="result__row"><span>试调用消耗</span><b>约 {{ testResult.costEstimate }} 元</b></div>
             <div class="result__caps">
               <span class="caps-label">能力探测</span>
               <div class="caps">
-                <span class="badge badge--ok badge--plain">流式输出</span>
-                <span class="badge badge--ok badge--plain">JSON 模式</span>
-                <span class="badge badge--ok badge--plain">System 角色</span>
-                <span class="badge badge--wait badge--plain">工具调用 未支持</span>
+                <span class="badge badge--plain" :class="testResult.capabilities.stream ? 'badge--ok' : 'badge--wait'">
+                  流式输出
+                </span>
+                <span class="badge badge--plain" :class="testResult.capabilities.jsonMode ? 'badge--ok' : 'badge--wait'">
+                  JSON 模式
+                </span>
+                <span class="badge badge--plain" :class="testResult.capabilities.systemRole ? 'badge--ok' : 'badge--wait'">
+                  System 角色
+                </span>
+                <span class="badge badge--plain" :class="testResult.capabilities.toolCall ? 'badge--ok' : 'badge--wait'">
+                  工具调用
+                </span>
               </div>
             </div>
+          </div>
+
+          <div v-else class="empty">
+            <div class="empty__ico"><AppIcon name="card" :size="22" /></div>
+            <div class="empty__desc">保存配置后点「测试连接」，这里会显示延迟、可用模型与能力探测结果。</div>
           </div>
         </section>
 
         <section class="card block">
           <div class="block__head">
             <span class="block__title">已配置的模型</span>
-            <span class="block__sub">3 个</span>
+            <span class="block__sub">{{ configs.length }} 个</span>
+            <button class="block__refresh" @click="reloadConfigs()"><AppIcon name="refresh" :size="13" /></button>
           </div>
-          <div class="models">
-            <div class="model">
-              <div class="model__ico"><AppIcon name="card" :size="14" /></div>
-              <div class="model__main">
-                <div class="model__name">我的 DeepSeek</div>
-                <div class="model__meta">deepseek-chat · sk-****9f2a</div>
+
+          <div v-if="loadingConfigs" class="models">
+            <div v-for="i in 3" :key="i" class="model model--skeleton"><span class="sk" /></div>
+          </div>
+
+          <div v-else-if="!configs.length" class="empty">
+            <div class="empty__ico"><AppIcon name="card" :size="22" /></div>
+            <div class="empty__title">还没有配置任何模型</div>
+            <div class="empty__desc">先在左边选一个厂商，填入自己的 API Key 并保存。</div>
+          </div>
+
+          <div v-else class="models">
+            <div v-for="c in configs" :key="c.id" class="model">
+              <div class="model__ico" :class="'model__ico--' + c.scope.toLowerCase()">
+                <AppIcon :name="c.scope === 'EMBED' ? 'spark' : c.scope === 'ASR' ? 'microphone' : 'card'" :size="14" />
               </div>
-              <span class="badge badge--ok">默认</span>
-            </div>
-            <div class="model">
-              <div class="model__ico model__ico--alt"><AppIcon name="spark" :size="14" /></div>
               <div class="model__main">
-                <div class="model__name">向量 · bge-m3</div>
-                <div class="model__meta">BAAI/bge-m3 · 1024 维</div>
+                <div class="model__name">{{ c.name }}</div>
+                <div class="model__meta">
+                  {{ c.model }} · {{ c.apiKeyMasked }}{{ c.dim ? ' · ' + c.dim + ' 维' : '' }}
+                </div>
               </div>
-              <span class="badge badge--ok">就绪</span>
-            </div>
-            <div class="model">
-              <div class="model__ico model__ico--blue"><AppIcon name="microphone" :size="14" /></div>
-              <div class="model__main">
-                <div class="model__name">语音 · 通义听悟</div>
-                <div class="model__meta">paraformer-v2 · sk-****3c7d</div>
-              </div>
-              <span class="badge badge--err">校验失败</span>
+              <span class="badge" :class="c.isDefault ? 'badge--ok' : 'badge--wait'">
+                {{ c.isDefault ? '默认' : scopeLabel[c.scope] }}
+              </span>
             </div>
           </div>
         </section>
@@ -179,6 +274,24 @@ const apiKey = ref('sk-9f2a1c7e4b8d3f6a0e5c2b9d')
       margin-left: auto;
     }
   }
+
+  &__refresh {
+    margin-left: auto;
+    width: 24px;
+    height: 24px;
+    display: grid;
+    place-items: center;
+    border: none;
+    border-radius: 5px;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+
+    &:hover {
+      background: var(--hover-bg);
+      color: var(--text-2);
+    }
+  }
 }
 
 .providers {
@@ -200,8 +313,14 @@ const apiKey = ref('sk-9f2a1c7e4b8d3f6a0e5c2b9d')
   cursor: pointer;
   transition: 0.14s;
 
-  &:hover {
+  &:not(.provider--skeleton):hover {
     border-color: var(--line-2);
+  }
+
+  &--skeleton {
+    cursor: default;
+    height: 52px;
+    justify-content: center;
   }
 
   &.is-active {
@@ -311,6 +430,14 @@ const apiKey = ref('sk-9f2a1c7e4b8d3f6a0e5c2b9d')
   color: var(--muted);
 }
 
+.test-err {
+  font-size: 11.5px;
+  color: var(--red);
+  background: var(--red-soft);
+  padding: 8px 10px;
+  border-radius: 6px;
+}
+
 .seg {
   display: flex;
   border: 1px solid var(--line-2);
@@ -346,14 +473,17 @@ const apiKey = ref('sk-9f2a1c7e4b8d3f6a0e5c2b9d')
     display: flex;
     justify-content: space-between;
     font-size: 11.5px;
+    gap: 12px;
 
     span {
       color: var(--muted);
+      flex: 0 0 auto;
     }
 
     b {
       font-weight: 550;
       color: var(--text);
+      text-align: right;
     }
   }
 
@@ -392,6 +522,10 @@ const apiKey = ref('sk-9f2a1c7e4b8d3f6a0e5c2b9d')
     border-bottom: none;
   }
 
+  &--skeleton {
+    height: 49px;
+  }
+
   &__ico {
     width: 28px;
     height: 28px;
@@ -402,12 +536,12 @@ const apiKey = ref('sk-9f2a1c7e4b8d3f6a0e5c2b9d')
     color: var(--primary);
     flex: 0 0 28px;
 
-    &--alt {
+    &--embed {
       background: var(--blue-soft);
       color: var(--blue);
     }
 
-    &--blue {
+    &--asr {
       background: var(--amber-soft);
       color: var(--amber);
     }
@@ -427,6 +561,25 @@ const apiKey = ref('sk-9f2a1c7e4b8d3f6a0e5c2b9d')
   &__meta {
     font-size: 11px;
     color: var(--muted);
+  }
+}
+
+.sk {
+  display: block;
+  height: 10px;
+  width: 60%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--sunken) 25%, var(--head-bg) 45%, var(--sunken) 65%);
+  background-size: 220% 100%;
+  animation: shimmer 1.5s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
   }
 }
 </style>

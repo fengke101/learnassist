@@ -1,31 +1,54 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { healthApi } from '@/api/modules/health'
+import { statsApi } from '@/api/modules/stats'
+import { documentApi } from '@/api/modules/document'
+import { reviewApi } from '@/api/modules/review'
+import { useAsync } from '@/composables/useAsync'
+import { docIcon, docKind, docMeta, statusClass, statusText } from '@/utils/doc'
+import type { DocumentItem, OverviewStats, ReviewItem } from '@/types/models'
 
 const backendOk = ref<boolean | null>(null)
 
-const stats = [
-  { icon: 'docs', cls: 'doc', value: '12', label: '本周新增资料', trend: '↑3' },
-  { icon: 'chat', cls: 'chat', value: '248', label: '累计问答', trend: '↑12%' },
-  { icon: 'check', cls: 'ok', value: '68', unit: '%', label: '独立完成率', trend: '↑8%' },
-]
+const { data: overview, loading: loadingOverview } = useAsync<OverviewStats>(
+  () => statsApi.overview(),
+  { newDocsThisWeek: 0, totalChats: 0, independentRate: 0 },
+)
 
-const files = [
-  { icon: 'docs', kind: 'pdf', name: '第3章 操作系统-进程调度.pdf', meta: '42 页', time: '今天 14:32', status: 'ok', statusText: '就绪' },
-  { icon: 'microphone', kind: 'audio', name: '数据结构-红黑树课堂录音.m4a', meta: '58 分钟', time: '今天 13:08', status: 'doing', statusText: '解析中 62%', progress: 62 },
-  { icon: 'monitor', kind: 'ppt', name: '线性代数-矩阵分解.pptx', meta: '28 页', time: '昨天 20:18', status: 'ok', statusText: '就绪' },
-  { icon: 'docs', kind: 'pdf', name: '概率论-大数定律.pdf', meta: '36 页', time: '昨天 16:05', status: 'ok', statusText: '就绪' },
-  { icon: 'docs', kind: 'pdf', name: '计算机网络-TCP三次握手.docx', meta: '18 页', time: '5月20日', status: 'ok', statusText: '就绪' },
-  { icon: 'docs', kind: 'pdf', name: '英语-学术写作句型.pdf', meta: '24 页', time: '5月19日', status: 'err', statusText: '失败' },
-]
+const { data: docPage, loading: loadingDocs, error: docsError, reload: reloadDocs } = useAsync(
+  () => documentApi.list({ size: 6 }),
+  { records: [] as DocumentItem[], total: 0, page: 1, size: 6 },
+)
 
-const reviews = [
-  { name: '进程状态转换', subject: '操作系统', times: 4 },
-  { name: '红黑树的五种性质', subject: '数据结构', times: 3 },
-  { name: '特征值与特征向量', subject: '线性代数', times: 2 },
-  { name: 'TCP 拥塞控制', subject: '计算机网络', times: 1 },
-]
+const { data: reviews, loading: loadingReviews } = useAsync<ReviewItem[]>(() => reviewApi.queue(), [])
+
+const statCards = computed(() => [
+  {
+    icon: 'docs',
+    cls: 'doc',
+    value: String(overview.value.newDocsThisWeek),
+    unit: '',
+    label: '本周新增资料',
+    trend: overview.value.newDocsTrend ?? '',
+  },
+  {
+    icon: 'chat',
+    cls: 'chat',
+    value: String(overview.value.totalChats),
+    unit: '',
+    label: '累计问答',
+    trend: overview.value.chatsTrend ?? '',
+  },
+  {
+    icon: 'check',
+    cls: 'ok',
+    value: String(overview.value.independentRate),
+    unit: '%',
+    label: '独立完成率',
+    trend: overview.value.rateTrend ?? '',
+  },
+])
 
 onMounted(async () => {
   try {
@@ -42,7 +65,9 @@ onMounted(async () => {
     <header class="home__head">
       <div>
         <h1 class="home__title">下午好，董同学</h1>
-        <p class="home__sub">5月22日 星期四 · 今天有 3 份资料待处理，2 个知识点待复习</p>
+        <p class="home__sub">
+          今天有 {{ docPage.total }} 份资料待处理，{{ reviews.length }} 个知识点待复习
+        </p>
       </div>
       <div class="home__head-right">
         <span class="conn" :class="backendOk === false ? 'is-bad' : backendOk ? 'is-ok' : ''">
@@ -57,44 +82,65 @@ onMounted(async () => {
     </header>
 
     <section class="stats">
-      <div v-for="s in stats" :key="s.label" class="stat">
+      <div v-for="s in statCards" :key="s.label" class="stat">
         <div class="stat__ico" :class="'stat__ico--' + s.cls">
           <AppIcon :name="s.icon" :size="15" />
         </div>
         <div class="stat__main">
-          <div class="stat__val">
-            {{ s.value }}<span v-if="s.unit">{{ s.unit }}</span>
+          <div class="stat__val" :class="{ 'is-skeleton': loadingOverview }">
+            {{ loadingOverview ? '—' : s.value }}<span v-if="s.unit">{{ s.unit }}</span>
           </div>
           <div class="stat__label">{{ s.label }}</div>
         </div>
-        <div class="stat__trend">{{ s.trend }}</div>
+        <div v-if="s.trend && !loadingOverview" class="stat__trend">{{ s.trend }}</div>
       </div>
     </section>
 
     <section class="card">
       <div class="card__head">
         <span class="card__title">最近资料</span>
-        <span class="card__sub">共 24 份</span>
+        <span class="card__sub">共 {{ docPage.total }} 份</span>
         <RouterLink to="/docs" class="card__link">查看全部 →</RouterLink>
       </div>
-      <div class="rows">
-        <div v-for="f in files" :key="f.name" class="row">
-          <div class="row__ico" :class="'row__ico--' + f.kind">
-            <AppIcon :name="f.icon" :size="15" />
+
+      <div v-if="loadingDocs" class="rows">
+        <div v-for="i in 4" :key="i" class="row row--skeleton">
+          <div class="sk sk--ico" />
+          <div class="sk-lines">
+            <div class="sk sk--line" />
+            <div class="sk sk--line sk--short" />
+          </div>
+        </div>
+      </div>
+
+      <div v-else-if="docsError" class="state">
+        <span>{{ docsError }}</span>
+        <button class="btn btn--sm" @click="reloadDocs()">重试</button>
+      </div>
+
+      <div v-else-if="!docPage.records.length" class="state">
+        <span>还没有任何资料</span>
+        <RouterLink to="/docs" class="btn btn--sm btn--primary">上传第一份</RouterLink>
+      </div>
+
+      <div v-else class="rows">
+        <div v-for="d in docPage.records" :key="d.id" class="row">
+          <div class="row__ico" :class="'row__ico--' + docKind(d.type)">
+            <AppIcon :name="docIcon(d.type)" :size="15" />
           </div>
           <div class="row__main">
-            <div class="row__name">{{ f.name }}</div>
+            <div class="row__name">{{ d.title }}</div>
             <div class="row__meta">
-              <span>{{ f.meta }}</span>
-              <span>{{ f.time }}</span>
+              <span>{{ docMeta(d) }}</span>
+              <span>{{ d.updatedAt }}</span>
             </div>
-            <div v-if="f.progress" class="row__bar">
-              <i :style="{ width: f.progress + '%' }" />
+            <div v-if="d.progress != null && d.status !== 'READY'" class="row__bar">
+              <i :style="{ width: d.progress + '%' }" />
             </div>
           </div>
           <div class="row__right">
-            <span class="badge" :class="'badge--' + f.status">{{ f.statusText }}</span>
-            <button v-if="f.status === 'err'" class="btn btn--sm">重试</button>
+            <span class="badge" :class="'badge--' + statusClass(d)">{{ statusText(d) }}</span>
+            <button v-if="d.status === 'FAILED'" class="btn btn--sm">重试</button>
           </div>
         </div>
       </div>
@@ -103,17 +149,28 @@ onMounted(async () => {
     <section class="card">
       <div class="card__head">
         <span class="card__title">待复习</span>
-        <span class="count">5</span>
+        <span v-if="reviews.length" class="count">{{ reviews.length }}</span>
         <span class="card__sub card__sub--right">按掌握度与间隔排序</span>
       </div>
-      <div class="rows">
-        <div v-for="r in reviews" :key="r.name" class="row row--compact">
+
+      <div v-if="loadingReviews" class="rows">
+        <div v-for="i in 3" :key="i" class="row row--compact row--skeleton">
+          <div class="sk sk--line" />
+        </div>
+      </div>
+
+      <div v-else-if="!reviews.length" class="state">
+        <span>今天的复习队列已清空</span>
+      </div>
+
+      <div v-else class="rows">
+        <div v-for="r in reviews" :key="r.id" class="row row--compact">
           <div class="row__main row__main--inline">
             <span class="row__name">{{ r.name }}</span>
             <span class="badge badge--wait">{{ r.subject }}</span>
           </div>
           <div class="row__right">
-            <span class="row__meta">第 {{ r.times }} 次</span>
+            <span class="row__meta">第 {{ r.reviewCount }} 次</span>
             <button class="btn btn--sm">复习</button>
           </div>
         </div>
@@ -245,6 +302,10 @@ onMounted(async () => {
       font-size: 12px;
       color: var(--muted);
     }
+
+    &.is-skeleton {
+      color: var(--muted-2);
+    }
   }
 
   &__label {
@@ -321,12 +382,16 @@ onMounted(async () => {
     border-bottom: none;
   }
 
-  &:hover {
+  &:not(.row--skeleton):hover {
     background: var(--hover-bg);
   }
 
   &--compact {
     height: 44px;
+  }
+
+  &--skeleton {
+    pointer-events: none;
   }
 
   &__ico {
@@ -348,6 +413,10 @@ onMounted(async () => {
     &--ppt {
       background: var(--amber-soft);
       color: var(--amber);
+    }
+    &--img {
+      background: var(--blue-soft);
+      color: var(--blue);
     }
   }
 
@@ -401,4 +470,50 @@ onMounted(async () => {
   }
 }
 
+.state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 34px 20px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.sk {
+  background: linear-gradient(90deg, var(--sunken) 25%, var(--head-bg) 45%, var(--sunken) 65%);
+  background-size: 220% 100%;
+  animation: shimmer 1.5s ease-in-out infinite;
+  border-radius: 4px;
+
+  &--ico {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    flex: 0 0 28px;
+  }
+
+  &--line {
+    height: 10px;
+    width: 60%;
+  }
+
+  &--short {
+    width: 32%;
+    margin-top: 6px;
+  }
+}
+
+.sk-lines {
+  flex: 1;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
 </style>

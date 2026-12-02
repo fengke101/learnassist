@@ -1,14 +1,10 @@
 <script setup lang="ts">
 import AppIcon from '@/components/base/AppIcon.vue'
+import { documentApi } from '@/api/modules/document'
+import { useAsync } from '@/composables/useAsync'
+import type { Course } from '@/types/models'
 
-const courses = [
-  { name: '操作系统', count: 7 },
-  { name: '数据结构', count: 5 },
-  { name: '线性代数', count: 3 },
-  { name: '计算机网络', count: 4 },
-  { name: '概率论', count: 3 },
-  { name: '高等数学', count: 2 },
-]
+const { data: courses, loading } = useAsync<Course[]>(() => documentApi.courses(), [])
 </script>
 
 <template>
@@ -18,7 +14,7 @@ const courses = [
   </div>
   <div class="sn-body">
     <div class="sn-group">
-      <div class="sn-label">全部资料 · 24</div>
+      <div class="sn-label">全部资料</div>
       <button class="sn-item is-active">
         <AppIcon name="folder" :size="15" />
         <span class="sn-item__ell">全部文档</span>
@@ -35,11 +31,18 @@ const courses = [
 
     <div class="sn-group">
       <div class="sn-label">按课程</div>
-      <button v-for="c in courses" :key="c.name" class="sn-item">
-        <AppIcon name="review" :size="15" />
-        <span class="sn-item__ell">{{ c.name }}</span>
-        <span class="sn-item__time">{{ c.count }}</span>
-      </button>
+
+      <template v-if="loading">
+        <div v-for="i in 4" :key="i" class="sn-item sn-item--skeleton"><span class="sk" /></div>
+      </template>
+
+      <template v-else>
+        <button v-for="c in courses" :key="c.id" class="sn-item">
+          <AppIcon name="review" :size="15" />
+          <span class="sn-item__ell">{{ c.name }}</span>
+          <span class="sn-item__time">{{ c.docCount }}</span>
+        </button>
+      </template>
     </div>
 
     <div class="sn-group">
@@ -47,13 +50,36 @@ const courses = [
       <button class="sn-item">
         <AppIcon name="refresh" :size="15" />
         <span class="sn-item__ell">处理队列</span>
-        <span class="sn-item__time">3</span>
       </button>
       <button class="sn-item">
         <AppIcon name="alert" :size="15" />
         <span class="sn-item__ell">需要重试</span>
-        <span class="sn-item__time">1</span>
       </button>
     </div>
   </div>
 </template>
+
+<style scoped lang="scss">
+.sn-item--skeleton {
+  pointer-events: none;
+}
+
+.sk {
+  display: block;
+  height: 10px;
+  width: 64%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--sunken) 25%, var(--head-bg) 45%, var(--sunken) 65%);
+  background-size: 220% 100%;
+  animation: shimmer 1.5s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+</style>

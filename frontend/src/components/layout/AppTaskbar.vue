@@ -1,26 +1,37 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import AppIcon from '@/components/base/AppIcon.vue'
+import { taskApi } from '@/api/modules/task'
+import { useAsync } from '@/composables/useAsync'
+import type { TaskItem } from '@/types/models'
 
 const expanded = ref(false)
-const taskCount = 2
-const progress = 62
+
+const { data: tasks } = useAsync<TaskItem[]>(() => taskApi.running(), [])
+
+const running = computed(() => tasks.value.filter((t) => t.status === 'RUNNING'))
+const primary = computed<TaskItem | null>(() => running.value[0] ?? null)
 </script>
 
 <template>
   <footer class="taskbar">
-    <AppIcon name="refresh" :size="15" class="taskbar__spin" />
-    <span class="taskbar__text">
-      <b>{{ taskCount }} 个任务进行中</b>
-      · 数据结构-红黑树课堂录音 解析中 {{ progress }}%
-    </span>
+    <template v-if="primary">
+      <AppIcon name="refresh" :size="15" class="taskbar__spin" />
+      <span class="taskbar__text">
+        <b>{{ running.length }} 个任务进行中</b>
+        · {{ primary.title }} 解析中 {{ primary.progress }}%
+      </span>
+      <div class="taskbar__bar">
+        <i :style="{ width: primary.progress + '%' }" />
+      </div>
+    </template>
 
-    <div class="taskbar__bar">
-      <i :style="{ width: progress + '%' }" />
-    </div>
+    <template v-else>
+      <AppIcon name="check" :size="15" class="taskbar__idle" />
+      <span class="taskbar__text">没有进行中的任务</span>
+    </template>
 
     <div class="taskbar__right">
-      <span class="taskbar__cost">累计消耗 <b>0.87</b> 元</span>
       <button class="taskbar__toggle" :title="expanded ? '收起' : '展开'" @click="expanded = !expanded">
         <AppIcon :name="expanded ? 'chevron-down' : 'chevron-right'" :size="14" />
       </button>
@@ -40,6 +51,10 @@ const progress = 62
   &__spin {
     color: var(--amber);
     animation: spin 2.4s linear infinite;
+  }
+
+  &__idle {
+    color: var(--green);
   }
 
   &__text {
@@ -76,16 +91,6 @@ const progress = 62
     display: flex;
     align-items: center;
     gap: 6px;
-  }
-
-  &__cost {
-    font-size: 11px;
-    color: var(--muted);
-
-    b {
-      color: var(--text);
-      font-weight: 600;
-    }
   }
 
   &__toggle {

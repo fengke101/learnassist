@@ -1,53 +1,50 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import AppIcon from '@/components/base/AppIcon.vue'
+import { conversationApi } from '@/api/modules/conversation'
+import { useAsync } from '@/composables/useAsync'
+import { formatUsage, helpLevelText } from '@/utils/doc'
+import type { ChatMessage, Conversation } from '@/types/models'
 
 const draft = ref('')
 
-interface Msg {
-  role: 'user' | 'ai'
-  text: string
-  level?: 'L1' | 'L2' | 'L3'
-  reason?: string
-  citations?: { doc: string; anchor: string }[]
-  usage?: string
-}
+const { data: conversations, loading: loadingConversations } = useAsync<Conversation[]>(
+  () => conversationApi.list(),
+  [],
+)
 
-const messages: Msg[] = [
-  { role: 'user', text: '进程调度和线程调度到底有什么区别？我老是搞混。' },
-  {
-    role: 'ai',
-    level: 'L2',
-    reason: '该知识点你近 3 次提问都用了提示，本次继续引导',
-    text: '先从「切换的对象」想：进程切换要换什么？线程切换又要换什么？\n\n提示一句——一个涉及地址空间，一个不涉及。那么切换成本谁更高？差在哪？',
-    citations: [
-      { doc: '第3章 操作系统', anchor: 'p.14' },
-      { doc: '第3章 操作系统', anchor: 'p.16' },
-      { doc: '课堂录音', anchor: '08:22' },
-    ],
-    usage: '1,052 tokens · 约 0.0019 元',
-  },
-  { role: 'user', text: '进程切换要换页表，线程不用，所以线程更轻。' },
-  {
-    role: 'ai',
-    level: 'L1',
-    text: '对，抓住关键了。补充两点：\n\n① 进程切换要保存/恢复完整上下文（页表基址、寄存器组、内核栈），还要刷 TLB，代价高；线程切换同进程内只需换寄存器与栈指针，地址空间不变。\n\n② 因此同一进程内的线程切换通常比进程切换快一个数量级。',
-    citations: [
-      { doc: '第3章 操作系统', anchor: 'p.17' },
-      { doc: '第3章 操作系统', anchor: 'p.19' },
-    ],
-    usage: '1,468 tokens · 约 0.0026 元',
-  },
-]
+const currentId = ref<number | null>(null)
 
-const levelText: Record<string, string> = { L1: '直接解答', L2: '给你提示', L3: '引导思考' }
+const { data: messages, loading: loadingMessages, error: messagesError, reload: reloadMessages } =
+  useAsync<ChatMessage[]>(
+    () => (currentId.value ? conversationApi.messages(currentId.value) : Promise.resolve([])),
+    [],
+  )
+
+// 会话列表回来之后，默认打开第一个
+watch(conversations, (list) => {
+  if (currentId.value == null && list.length) {
+    currentId.value = list[0].id
+  }
+})
+
+watch(currentId, () => {
+  if (currentId.value != null) void reloadMessages()
+})
+
+const currentConversation = computed(() =>
+  conversations.value.find((c) => c.id === currentId.value) ?? null,
+)
+
 </script>
 
 <template>
   <div class="chat">
     <div class="chat__head">
-      <span class="chat__title">进程调度和线程调度的区别</span>
-      <span class="chip"><AppIcon name="docs" :size="11" />第3章 操作系统.pdf</span>
+      <span class="chat__title">{{ currentConversation?.title ?? '选择或开始一个对话' }}</span>
+      <span v-if="currentConversation?.sourceDoc" class="chip">
+        <AppIcon name="docs" :size="11" />{{ currentConversation.sourceDoc }}
+      </span>
       <div class="chat__mode">
         <span>帮助强度</span>
         <select class="sel">
@@ -60,22 +57,45 @@ const levelText: Record<string, string> = { L1: '直接解答', L2: '给你提�
 
     <div class="chat__body">
       <div class="chat__inner">
-        <div v-for="(m, i) in messages" :key="i" class="msg" :class="'msg--' + m.role">
-          <div v-if="m.level" class="msg__head">
-            <span class="badge" :class="'badge--' + m.level.toLowerCase()">
-              {{ m.level }} · {{ levelText[m.level] }}
+        <div v-if="loadingMessages" class="loading-rows">
+          <div v-for="i in 3" :key="i" class="sk sk--bubble" />
+        </div>
+
+        <div v-else-if="messagesError" class="state">
+          <span>{{ messagesError }}</span>
+          <button class="btn btn--sm" @click="reloadMessages()">重试</button>
+        </div>
+
+        <div v-else-if="!messages.length" class="state">
+          <span>{{ loadingConversations ? '正在加载会话…' : '这个会话还没有消息' }}</span>
+        </div>
+
+        <div
+          v-for="m in messages"
+          :key="m.id"
+          class="msg"
+          :class="'msg--' + m.role.toLowerCase()"
+          v-else
+        >
+          <div v-if="m.helpLevel" class="msg__head">
+            <span class="badge" :class="'badge--' + m.helpLevel.toLowerCase()">
+              {{ m.helpLevel }} · {{ helpLevelText(m.helpLevel) }}
             </span>
-            <span v-if="m.reason" class="msg__reason">{{ m.reason }}</span>
+            <span v-if="m.helpReason" class="msg__reason">{{ m.helpReason }}</span>
           </div>
-          <div class="msg__bubble">{{ m.text }}</div>
-          <div v-if="m.citations?.length" class="msg__chips">
-            <button v-for="(c, j) in m.citations" :key="j" class="chip">
+
+          <div class="msg__bubble">{{ m.content }}</div>
+
+          <div v-if="m.citations.length" class="msg__chips">
+            <button v-for="c in m.citations" :key="c.chunkId" class="chip">
               <AppIcon name="docs" :size="11" />
-              {{ c.doc }} <em>{{ c.anchor }}</em>
+              {{ c.docTitle }} <em>{{ c.anchor }}</em>
             </button>
           </div>
-          <div v-if="m.usage" class="msg__meta">{{ m.usage }}</div>
-          <div v-if="m.role === 'ai' && m.level === 'L2'" class="msg__fb">
+
+          <div v-if="m.tokenIn != null" class="msg__meta">{{ formatUsage(m) }}</div>
+
+          <div v-if="m.role === 'ASSISTANT' && m.helpLevel === 'L2'" class="msg__fb">
             <button class="btn btn--sm">这次我独立想通了 ✓</button>
             <button class="btn btn--sm">还是没懂，详细讲讲</button>
           </div>
@@ -238,7 +258,7 @@ const levelText: Record<string, string> = { L1: '直接解答', L2: '给你提�
     max-width: 78%;
   }
 
-  &--ai &__bubble {
+  &--assistant &__bubble {
     background: var(--head-bg);
     border: 1px solid var(--line);
     color: var(--text);
@@ -260,6 +280,43 @@ const levelText: Record<string, string> = { L1: '直接解答', L2: '给你提�
     display: flex;
     gap: 6px;
     margin-top: 2px;
+  }
+}
+
+.state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 48px 20px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.loading-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sk {
+  background: linear-gradient(90deg, var(--sunken) 25%, var(--head-bg) 45%, var(--sunken) 65%);
+  background-size: 220% 100%;
+  animation: shimmer 1.5s ease-in-out infinite;
+  border-radius: 10px;
+
+  &--bubble {
+    height: 52px;
+    width: 70%;
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
   }
 }
 

@@ -1,24 +1,37 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import AppIcon from '@/components/base/AppIcon.vue'
+import { documentApi } from '@/api/modules/document'
+import { useAsync } from '@/composables/useAsync'
+import { docIcon, docKind, docMeta, statusClass, statusText } from '@/utils/doc'
+import type { DocQuery, DocType, DocumentItem } from '@/types/models'
 
-const activeType = ref('全部')
-const types = ['全部', 'PDF', '录音', '课件', '图片']
-
-const docs = [
-  { icon: 'docs', kind: 'pdf', name: '第3章 操作系统-进程调度.pdf', meta: '42 页', time: '今天 14:32', status: 'ok', statusText: '就绪' },
-  { icon: 'microphone', kind: 'audio', name: '数据结构-红黑树课堂录音.m4a', meta: '58 分钟', time: '今天 13:08', status: 'doing', statusText: '解析中 62%', progress: 62 },
-  { icon: 'monitor', kind: 'ppt', name: '线性代数-矩阵分解.pptx', meta: '28 页', time: '昨天 20:18', status: 'ok', statusText: '就绪' },
-  { icon: 'docs', kind: 'pdf', name: '概率论-大数定律.pdf', meta: '36 页', time: '昨天 16:05', status: 'ok', statusText: '就绪' },
-  { icon: 'docs', kind: 'pdf', name: '计算机网络-TCP三次握手.docx', meta: '18 页', time: '5月20日', status: 'ok', statusText: '就绪' },
-  { icon: 'docs', kind: 'pdf', name: '英语-学术写作句型.pdf', meta: '24 页', time: '5月19日', status: 'err', statusText: '失败' },
-  { icon: 'docs', kind: 'pdf', name: '高等数学-级数收敛.pdf', meta: '52 页', time: '5月18日', status: 'ok', statusText: '就绪' },
-  { icon: 'image', kind: 'img', name: '物理-电磁感应板书.jpg', meta: '6 张', time: '5月18日', status: 'ok', statusText: '就绪' },
-  { icon: 'monitor', kind: 'ppt', name: '操作系统-内存管理.pptx', meta: '34 页', time: '今天 14:50', status: 'doing', statusText: '解析中 38%', progress: 38 },
-  { icon: 'docs', kind: 'pdf', name: '数据结构-图论算法.pdf', meta: '48 页', time: '5月17日', status: 'ok', statusText: '就绪' },
-  { icon: 'docs', kind: 'pdf', name: '马克思主义原理-复习提纲.pdf', meta: '30 页', time: '5月16日', status: 'ok', statusText: '就绪' },
-  { icon: 'microphone', kind: 'audio', name: '算法导论-动态规划录音.m4a', meta: '44 分钟', time: '5月15日', status: 'ok', statusText: '就绪' },
+const TABS: { label: string; type?: DocType }[] = [
+  { label: '全部' },
+  { label: 'PDF', type: 'PDF' },
+  { label: '录音', type: 'AUDIO' },
+  { label: '课件', type: 'PPTX' },
+  { label: '图片', type: 'IMAGE' },
 ]
+
+const activeTab = ref('全部')
+const keyword = ref('')
+
+const query = computed<DocQuery>(() => ({
+  page: 1,
+  size: 12,
+  keyword: keyword.value.trim() || undefined,
+  type: TABS.find((t) => t.label === activeTab.value)?.type,
+}))
+
+const { data: pageData, loading, error, reload } = useAsync(
+  () => documentApi.list(query.value),
+  { records: [] as DocumentItem[], total: 0, page: 1, size: 12 },
+)
+
+watch([activeTab, keyword], () => {
+  void reload()
+})
 </script>
 
 <template>
@@ -26,7 +39,10 @@ const docs = [
     <div class="page-head">
       <div>
         <h1 class="page-head__title">文档库</h1>
-        <p class="page-head__sub">共 24 份 · 3 份解析中 · 1 份需重试</p>
+        <p class="page-head__sub">
+          共 {{ pageData.total }} 份
+          <template v-if="loading"> · 加载中…</template>
+        </p>
       </div>
       <div class="page-head__actions">
         <button class="btn">
@@ -43,36 +59,60 @@ const docs = [
     <div class="filters">
       <div class="filters__tabs">
         <button
-          v-for="t in types"
-          :key="t"
+          v-for="t in TABS"
+          :key="t.label"
           class="tab"
-          :class="{ 'is-active': activeType === t }"
-          @click="activeType = t"
+          :class="{ 'is-active': activeTab === t.label }"
+          @click="activeTab = t.label"
         >
-          {{ t }}
+          {{ t.label }}
         </button>
       </div>
       <select class="sel"><option>全部课程</option></select>
       <select class="sel"><option>全部状态</option></select>
       <div class="search">
         <AppIcon name="search" :size="13" />
-        <input placeholder="搜索文件名…" />
+        <input v-model="keyword" placeholder="搜索文件名…" />
       </div>
     </div>
 
-    <div class="grid">
-      <article v-for="d in docs" :key="d.name" class="doc">
+    <div v-if="error" class="state">
+      <span>{{ error }}</span>
+      <button class="btn btn--sm" @click="reload()">重试</button>
+    </div>
+
+    <div v-else-if="loading" class="grid">
+      <div v-for="i in 8" :key="i" class="doc doc--skeleton">
+        <div class="sk sk--ico" />
+        <div class="sk sk--line" />
+        <div class="sk sk--line sk--short" />
+      </div>
+    </div>
+
+    <div v-else-if="!pageData.records.length" class="card">
+      <div class="empty">
+        <div class="empty__ico"><AppIcon name="folder" :size="24" /></div>
+        <div class="empty__title">没有匹配的文档</div>
+        <div class="empty__desc">换个关键词，或者清掉筛选条件试试。</div>
+        <button class="btn" @click="((activeTab = '全部'), (keyword = ''))">清空筛选</button>
+      </div>
+    </div>
+
+    <div v-else class="grid">
+      <article v-for="d in pageData.records" :key="d.id" class="doc">
         <div class="doc__top">
-          <div class="doc__ico" :class="'doc__ico--' + d.kind">
-            <AppIcon :name="d.icon" :size="15" />
+          <div class="doc__ico" :class="'doc__ico--' + docKind(d.type)">
+            <AppIcon :name="docIcon(d.type)" :size="15" />
           </div>
-          <span class="badge" :class="'badge--' + d.status">{{ d.statusText }}</span>
+          <span class="badge" :class="'badge--' + statusClass(d)">{{ statusText(d) }}</span>
         </div>
-        <div class="doc__name">{{ d.name }}</div>
-        <div v-if="d.progress" class="doc__bar"><i :style="{ width: d.progress + '%' }" /></div>
+        <div class="doc__name">{{ d.title }}</div>
+        <div v-if="d.progress != null && d.status !== 'READY'" class="doc__bar">
+          <i :style="{ width: d.progress + '%' }" />
+        </div>
         <div class="doc__foot">
-          <span>{{ d.meta }}</span>
-          <span>{{ d.time }}</span>
+          <span>{{ docMeta(d) }}</span>
+          <span>{{ d.updatedAt }}</span>
         </div>
       </article>
     </div>
@@ -180,10 +220,15 @@ const docs = [
   transition: 0.16s;
   cursor: pointer;
 
-  &:hover {
+  &:not(.doc--skeleton):hover {
     box-shadow: var(--sh-2);
     border-color: var(--line-2);
     transform: translateY(-1px);
+  }
+
+  &--skeleton {
+    cursor: default;
+    gap: 10px;
   }
 
   &__top {
@@ -251,6 +296,47 @@ const docs = [
     font-size: 11px;
     color: var(--muted);
     gap: 6px;
+  }
+}
+
+.state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 48px 20px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.sk {
+  background: linear-gradient(90deg, var(--sunken) 25%, var(--head-bg) 45%, var(--sunken) 65%);
+  background-size: 220% 100%;
+  animation: shimmer 1.5s ease-in-out infinite;
+  border-radius: 4px;
+
+  &--ico {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+  }
+
+  &--line {
+    height: 10px;
+    width: 86%;
+  }
+
+  &--short {
+    width: 48%;
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
   }
 }
 </style>

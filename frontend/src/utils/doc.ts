@@ -1,0 +1,78 @@
+import type { DocStatus, DocType, DocumentItem } from '@/types/models'
+
+/** 文档类型 → 图标名 */
+export function docIcon(type: DocType): string {
+  switch (type) {
+    case 'AUDIO':
+      return 'microphone'
+    case 'PPTX':
+      return 'monitor'
+    case 'IMAGE':
+      return 'image'
+    default:
+      return 'docs'
+  }
+}
+
+/** 文档类型 → 图标配色类名 */
+export function docKind(type: DocType): string {
+  switch (type) {
+    case 'AUDIO':
+      return 'audio'
+    case 'PPTX':
+      return 'ppt'
+    case 'IMAGE':
+      return 'img'
+    default:
+      return 'pdf'
+  }
+}
+
+/** 状态 → 徽章文案 */
+export function statusText(doc: DocumentItem): string {
+  const map: Record<DocStatus, string> = {
+    READY: '就绪',
+    PARSING: '解析中',
+    EMBEDDING: '向量化中',
+    UPLOADING: '上传中',
+    FAILED: '失败',
+  }
+  if (doc.progress != null && (doc.status === 'PARSING' || doc.status === 'EMBEDDING')) {
+    return `${map[doc.status]} ${doc.progress}%`
+  }
+  return map[doc.status]
+}
+
+/** 状态 → 徽章样式修饰符 */
+export function statusClass(doc: DocumentItem): string {
+  if (doc.status === 'READY') return 'ok'
+  if (doc.status === 'FAILED') return 'err'
+  return 'doing'
+}
+
+/** 元信息：页数或时长 */
+export function docMeta(doc: DocumentItem): string {
+  if (doc.pageCount != null) return `${doc.pageCount} 页`
+  if (doc.durationSec != null) return `${Math.round(doc.durationSec / 60)} 分钟`
+  if (doc.chunkCount != null) return `${doc.chunkCount} 个知识块`
+  return ''
+}
+
+/** 引用 → 展示锚点，例如 p.37 / 12:35 */
+export function formatAnchor(anchor: string): string {
+  return anchor
+}
+
+/** token 行 */
+export function formatUsage(msg: { tokenIn?: number; tokenOut?: number; costEstimate?: number }): string {
+  if (msg.tokenIn == null && msg.tokenOut == null) return ''
+  const total = (msg.tokenIn ?? 0) + (msg.tokenOut ?? 0)
+  const cost = msg.costEstimate != null ? ` · 约 ${msg.costEstimate.toFixed(4)} 元` : ''
+  return `${total.toLocaleString()} tokens${cost}`
+}
+
+/** 帮助等级 → 中文 */
+export function helpLevelText(level?: string): string {
+  const map: Record<string, string> = { L1: '直接解答', L2: '给你提示', L3: '引导思考' }
+  return level ? (map[level] ?? '') : ''
+}

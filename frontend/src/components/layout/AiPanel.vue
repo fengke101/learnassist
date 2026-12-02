@@ -1,73 +1,69 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import AppIcon from '@/components/base/AppIcon.vue'
+import { conversationApi } from '@/api/modules/conversation'
+import { useAsync } from '@/composables/useAsync'
 import { useLayoutStore } from '@/stores/layout'
+import { formatUsage, helpLevelText } from '@/utils/doc'
+import type { ChatMessage, Conversation } from '@/types/models'
 
 const layout = useLayoutStore()
 const draft = ref('')
 
-interface Citation {
-  doc: string
-  anchor: string
-}
+const { data: conversations } = useAsync<Conversation[]>(() => conversationApi.list(), [])
 
-interface DemoMsg {
-  role: 'user' | 'ai'
-  text: string
-  level?: 'L1' | 'L2' | 'L3'
-  citations?: Citation[]
-  usage?: string
-}
+const activeConversation = computed<Conversation | null>(() => conversations.value[0] ?? null)
 
-const messages: DemoMsg[] = [
-  { role: 'user', text: '时间片轮转的时间片设多大合适？' },
-  {
-    role: 'ai',
-    level: 'L2',
-    text: '先想一个问题：时间片太大，它会退化成哪种算法？太小又会发生什么？',
-    citations: [
-      { doc: '第3章 操作系统', anchor: 'p.37' },
-      { doc: '课堂录音', anchor: '12:35' },
-    ],
-    usage: '1,284 tokens · 约 0.0023 元',
-  },
-  { role: 'user', text: '太大了会变成先来先服务吧' },
-  {
-    role: 'ai',
-    level: 'L1',
-    text: '对。时间片过大 → 退化为 FCFS；过小 → 上下文切换开销压过收益，吞吐下降。经验值：略大于一次典型交互所需时间。',
-    citations: [{ doc: '第3章 操作系统', anchor: 'p.38' }],
-    usage: '842 tokens · 约 0.0015 元',
-  },
-]
+const { data: messages, loading } = useAsync<ChatMessage[]>(
+  () =>
+    activeConversation.value
+      ? conversationApi.messages(activeConversation.value.id)
+      : Promise.resolve([]),
+  [],
+)
 
-const levelText: Record<string, string> = { L1: '直接解答', L2: '给你提示', L3: '引导思考' }
+watch(activeConversation, (c) => {
+  if (c) void conversationApi.messages(c.id).then((m) => (messages.value = m))
+})
 </script>
 
 <template>
   <aside class="ai">
     <div class="ai__head">
       <span class="ai__title">AI 学习助手</span>
-      <span class="ai__badge">L2 给提示</span>
+      <span v-if="activeConversation" class="ai__badge">{{ activeConversation.title }}</span>
       <button class="ai__collapse" title="收起 AI 面板" @click="layout.toggleAi()">
         <AppIcon name="chevron-right" :size="15" />
       </button>
     </div>
 
     <div class="ai__body">
-      <div v-for="(m, i) in messages" :key="i" class="msg" :class="'msg--' + m.role">
-        <div v-if="m.level" class="msg__level" :class="'lv-' + m.level">
-          {{ m.level }} · {{ levelText[m.level] }}
+      <template v-if="loading">
+        <div v-for="i in 3" :key="i" class="sk sk--bubble" />
+      </template>
+
+      <template v-else-if="!messages.length">
+        <div class="ai__empty">
+          <div class="ai__empty-title">还没有对话</div>
+          <div class="ai__empty-desc">传完资料后，在这里直接提问，回答会带原文出处。</div>
         </div>
-        <div class="msg__bubble">{{ m.text }}</div>
-        <div v-if="m.citations?.length" class="msg__chips">
-          <button v-for="(c, j) in m.citations" :key="j" class="chip">
-            <AppIcon name="docs" :size="11" />
-            {{ c.doc }} <em>{{ c.anchor }}</em>
-          </button>
+      </template>
+
+      <template v-else>
+        <div v-for="m in messages" :key="m.id" class="msg" :class="'msg--' + m.role.toLowerCase()">
+          <div v-if="m.helpLevel" class="msg__level" :class="'lv-' + m.helpLevel">
+            {{ m.helpLevel }} · {{ helpLevelText(m.helpLevel) }}
+          </div>
+          <div class="msg__bubble">{{ m.content }}</div>
+          <div v-if="m.citations.length" class="msg__chips">
+            <button v-for="c in m.citations" :key="c.chunkId" class="chip">
+              <AppIcon name="docs" :size="11" />
+              {{ c.docTitle }} <em>{{ c.anchor }}</em>
+            </button>
+          </div>
+          <div v-if="m.tokenIn != null" class="msg__meta">{{ formatUsage(m) }}</div>
         </div>
-        <div v-if="m.usage" class="msg__meta">{{ m.usage }}</div>
-      </div>
+      </template>
     </div>
 
     <div class="ai__foot">
@@ -114,15 +110,16 @@ const levelText: Record<string, string> = { L1: '直接解答', L2: '给你提�
     font-size: 12.5px;
     font-weight: 650;
     color: var(--text);
+    flex: 0 0 auto;
   }
 
   &__badge {
     font-size: 10.5px;
-    font-weight: 600;
-    padding: 2px 7px;
-    border-radius: 20px;
-    background: var(--amber-soft);
-    color: var(--amber);
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
   }
 
   &__collapse {
@@ -136,6 +133,7 @@ const levelText: Record<string, string> = { L1: '直接解答', L2: '给你提�
     background: none;
     color: var(--text-2);
     cursor: pointer;
+    flex: 0 0 26px;
 
     &:hover {
       background: var(--hover-bg);
@@ -149,6 +147,24 @@ const levelText: Record<string, string> = { L1: '直接解答', L2: '给你提�
     display: flex;
     flex-direction: column;
     gap: 12px;
+  }
+
+  &__empty {
+    text-align: center;
+    padding: 30px 10px;
+  }
+
+  &__empty-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 5px;
+  }
+
+  &__empty-desc {
+    font-size: 11.5px;
+    color: var(--muted);
+    line-height: 1.7;
   }
 
   &__foot {
@@ -203,6 +219,7 @@ const levelText: Record<string, string> = { L1: '直接解答', L2: '给你提�
     font-size: 12.5px;
     line-height: 1.65;
     max-width: 96%;
+    white-space: pre-wrap;
   }
 
   &--user &__bubble {
@@ -212,7 +229,7 @@ const levelText: Record<string, string> = { L1: '直接解答', L2: '给你提�
     border-bottom-right-radius: 3px;
   }
 
-  &--ai &__bubble {
+  &--assistant &__bubble {
     background: var(--head-bg);
     border: 1px solid var(--line);
     color: var(--text);
@@ -255,6 +272,27 @@ const levelText: Record<string, string> = { L1: '直接解答', L2: '给你提�
 
   &:hover {
     background: var(--primary-soft2);
+  }
+}
+
+.sk {
+  background: linear-gradient(90deg, var(--sunken) 25%, var(--head-bg) 45%, var(--sunken) 65%);
+  background-size: 220% 100%;
+  animation: shimmer 1.5s ease-in-out infinite;
+  border-radius: 10px;
+
+  &--bubble {
+    height: 48px;
+    width: 80%;
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
   }
 }
 
