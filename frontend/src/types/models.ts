@@ -223,6 +223,30 @@ export interface DocumentContent {
   waveform?: number[]
 }
 
+/* ==================== 复习答题模型 ==================== */
+
+export interface ReviewOption {
+  /** 选项标识：A / B / C / D */
+  key: string
+  text: string
+}
+
+export interface ReviewQuestion {
+  id: number
+  /** 对应的知识点 id，与 ReviewItem.id 对应 */
+  itemId: number
+  stem: string
+  options: ReviewOption[]
+}
+
+export interface AnswerResult {
+  correct: boolean
+  correctKey: string
+  explanation: string
+  /** 本次作答前系统给到的帮助等级 */
+  helpLevel?: HelpLevel
+}
+
 /** 阅读器定位参数 */
 export interface ReaderAnchor {
   page?: number
