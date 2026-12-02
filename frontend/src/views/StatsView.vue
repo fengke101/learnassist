@@ -52,7 +52,7 @@ const metrics = computed(() => [
   },
   {
     key: 'docs',
-    label: '本周新增资料',
+    label: '新增资料',
     value: String(detail.value.overview.newDocsThisWeek),
     unit: '份',
     icon: 'docs',
@@ -302,6 +302,7 @@ function barHeight(cost: number): string {
     font-size: 10.5px;
     color: var(--muted);
     margin-top: 1px;
+    white-space: nowrap;
   }
 }
 
@@ -491,8 +492,8 @@ function barHeight(cost: number): string {
   grid-template-columns: repeat(7, 1fr);
   align-items: end;
   gap: 8px;
-  height: 128px;
-  padding: 14px 16px 6px;
+  height: 152px;
+  padding: 14px 16px 4px;
 
   &__col {
     display: flex;
@@ -518,10 +519,12 @@ function barHeight(cost: number): string {
   }
 
   &__foot {
-    padding: 0 16px 12px;
+    padding: 8px 16px 12px;
     font-size: 10.5px;
     color: var(--muted);
     text-align: center;
+    border-top: 1px solid var(--line);
+    margin-top: 2px;
   }
 }
 
