@@ -97,6 +97,34 @@ export const authApi = {
     })
   },
 
+  /** 更新账号资料 */
+  updateProfile(patch: { username?: string; email?: string }): Promise<AuthUser> {
+    return pick<AuthUser>({
+      mock: () => mockUser(patch.username ?? '董同学', patch.email),
+      empty: () => {
+        throw new Error(NOT_READY)
+      },
+      api: () => http.put<AuthUser>('/api/auth/profile', patch),
+      delay: 420,
+    })
+  },
+
+  /** 修改密码 */
+  changePassword(oldPassword: string, newPassword: string): Promise<void> {
+    return pick({
+      mock: () => {
+        if (newPassword.length < 6) throw new Error('新密码至少 6 位')
+        if (!oldPassword) throw new Error('请输入当前密码')
+        return undefined
+      },
+      empty: () => {
+        throw new Error(NOT_READY)
+      },
+      api: () => http.post<void>('/api/auth/change-password', { oldPassword, newPassword }),
+      delay: 520,
+    })
+  },
+
   logout(): Promise<void> {
     return pick({
       mock: () => undefined,

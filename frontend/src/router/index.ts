@@ -27,7 +27,7 @@ export const routes: RouteRecordRaw[] = [
       {
         path: 'profile',
         name: 'profile',
-        component: () => import('@/views/PlaceholderView.vue'),
+        component: () => import('@/views/ProfileView.vue'),
         meta: { title: '个人中心' },
       },
       { path: 'help', name: 'help', component: () => import('@/views/HelpView.vue'), meta: { title: '帮助' } },
