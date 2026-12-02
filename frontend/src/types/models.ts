@@ -5,7 +5,14 @@
 
 export type HelpLevel = 'L1' | 'L2' | 'L3'
 
-export type DocType = 'PDF' | 'PPTX' | 'DOCX' | 'IMAGE' | 'AUDIO'
+/**
+ * 文档类型。新增类型时：
+ *   1. 在这里补一个值
+ *   2. 在 components/viewer/<Xxx>Viewer.vue 写查看器
+ *   3. 在 components/viewer/registry.ts 注册
+ * 阅读器与文档库都会自动支持，无需改动页面代码。
+ */
+export type DocType = 'PDF' | 'PPTX' | 'DOCX' | 'IMAGE' | 'AUDIO' | 'MARKDOWN'
 export type DocStatus = 'UPLOADING' | 'PARSING' | 'EMBEDDING' | 'READY' | 'FAILED'
 
 export interface DocumentItem {
@@ -168,4 +175,56 @@ export interface ConnectionTestResult {
     systemRole: boolean
     toolCall: boolean
   }
+}
+
+/* ==================== 文档内容模型 ==================== */
+
+/** 内容块。查看器按 kind 渲染，新增块类型只需扩这里 + 对应渲染分支 */
+export type ContentBlock =
+  | { kind: 'heading'; level: 1 | 2 | 3; text: string }
+  | { kind: 'paragraph'; text: string; highlight?: boolean }
+  | { kind: 'quote'; text: string }
+  | { kind: 'code'; text: string; lang?: string }
+  | { kind: 'list'; items: string[]; ordered?: boolean }
+  | { kind: 'table'; head: string[]; rows: string[][] }
+  | { kind: 'formula'; text: string; caption?: string }
+
+/** 一页内容 */
+export interface DocPage {
+  pageNo: number
+  title?: string
+  blocks: ContentBlock[]
+  /** 图片类文档的图片地址（可为 data URI） */
+  imageUrl?: string
+}
+
+/** 音频转写片段 */
+export interface TranscriptSegment {
+  id: number
+  startMs: number
+  endMs: number
+  text: string
+  /** 是否被证据引用 */
+  cited?: boolean
+}
+
+export interface DocumentContent {
+  documentId: number
+  docType: DocType
+  /** 分页内容（PDF / DOCX / PPTX / MARKDOWN） */
+  pages: DocPage[]
+  /** 图片类文档的所有图片 */
+  images?: string[]
+  /** 音频总时长 */
+  durationMs?: number
+  /** 音频转写 */
+  transcript?: TranscriptSegment[]
+  /** 音频波形采样值 0-1 */
+  waveform?: number[]
+}
+
+/** 阅读器定位参数 */
+export interface ReaderAnchor {
+  page?: number
+  timeMs?: number
 }

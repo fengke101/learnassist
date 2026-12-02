@@ -28,6 +28,7 @@ export const MOCK_DOCUMENTS: DocumentItem[] = [
   { id: 10, title: '数据结构-图论算法.pdf', type: 'PDF', status: 'READY', pageCount: 48, chunkCount: 198, sizeBytes: 8388608, updatedAt: '5月17日' },
   { id: 11, title: '马克思主义原理-复习提纲.pdf', type: 'PDF', status: 'READY', pageCount: 30, chunkCount: 88, sizeBytes: 2516582, updatedAt: '5月16日' },
   { id: 12, title: '算法导论-动态规划录音.m4a', type: 'AUDIO', status: 'READY', durationSec: 2640, chunkCount: 152, sizeBytes: 44040192, updatedAt: '5月15日' },
+  { id: 13, title: '操作系统-期末复习笔记.md', type: 'MARKDOWN', status: 'READY', chunkCount: 12, sizeBytes: 8192, updatedAt: '今天 09:20' },
 ]
 
 export const MOCK_COURSES: Course[] = [

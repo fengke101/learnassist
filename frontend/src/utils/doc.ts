@@ -9,6 +9,8 @@ export function docIcon(type: DocType): string {
       return 'monitor'
     case 'IMAGE':
       return 'image'
+    case 'MARKDOWN':
+      return 'review'
     default:
       return 'docs'
   }
@@ -23,6 +25,8 @@ export function docKind(type: DocType): string {
       return 'ppt'
     case 'IMAGE':
       return 'img'
+    case 'MARKDOWN':
+      return 'md'
     default:
       return 'pdf'
   }
@@ -56,6 +60,30 @@ export function docMeta(doc: DocumentItem): string {
   if (doc.durationSec != null) return `${Math.round(doc.durationSec / 60)} 分钟`
   if (doc.chunkCount != null) return `${doc.chunkCount} 个知识块`
   return ''
+}
+
+/** 文档类型 → 中文名 */
+export function docTypeLabel(type: DocType): string {
+  const map: Record<DocType, string> = {
+    PDF: 'PDF',
+    PPTX: '幻灯片',
+    DOCX: 'Word',
+    IMAGE: '图片',
+    AUDIO: '录音',
+    MARKDOWN: '笔记',
+  }
+  return map[type] ?? type
+}
+
+/** 毫秒 → mm:ss 或 h:mm:ss */
+export function formatDuration(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  const mm = String(m).padStart(2, '0')
+  const ss = String(s).padStart(2, '0')
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`
 }
 
 /** 字节数 → 人类可读体积 */

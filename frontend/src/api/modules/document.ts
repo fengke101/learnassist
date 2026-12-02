@@ -1,10 +1,12 @@
 import { http } from '../client'
 import { pick } from '../config'
 import { MOCK_COURSES, MOCK_DOCUMENTS } from '../mock/data'
+import { MOCK_CONTENTS } from '../mock/content'
 import type {
   Course,
   CreateDocumentResult,
   DocQuery,
+  DocumentContent,
   DocumentItem,
   UploadOptions,
 } from '@/types/models'
@@ -122,6 +124,22 @@ export const documentApi = {
         })
       },
       delay: 0,
+    })
+  },
+
+  /** 文档正文内容，供阅读器渲染 */
+  content(id: number): Promise<DocumentContent> {
+    return pick<DocumentContent>({
+      mock: () => {
+        const found = MOCK_CONTENTS[id]
+        if (!found) throw new Error('这份文档还没有可展示的内容')
+        return found
+      },
+      empty: () => {
+        throw new Error('后端尚未就绪，暂无文档内容')
+      },
+      api: () => http.get<DocumentContent>(`/api/documents/${id}/content`),
+      delay: 200,
     })
   },
 
