@@ -166,8 +166,7 @@ async function onRemove(d: DocumentItem) {
 }
 
 function openDoc(d: DocumentItem) {
-  // 阅读器页面尚未实现，先记录选中项
-  void router.push({ path: '/docs', query: { ...route.query, doc: String(d.id) } })
+  void router.push(`/docs/${d.id}`)
 }
 
 /* ---------------- 分页 ---------------- */

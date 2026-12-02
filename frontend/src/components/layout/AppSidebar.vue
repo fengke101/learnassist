@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import SidebarHome from './sidebar/SidebarHome.vue'
 import SidebarDocs from './sidebar/SidebarDocs.vue'
 import SidebarChat from './sidebar/SidebarChat.vue'
+import SidebarReader from './sidebar/SidebarReader.vue'
 import SidebarReview from './sidebar/SidebarReview.vue'
 import SidebarStats from './sidebar/SidebarStats.vue'
 import SidebarSettings from './sidebar/SidebarSettings.vue'
@@ -17,6 +18,8 @@ const panel = computed(() => {
       return SidebarHome
     case 'docs':
       return SidebarDocs
+    case 'reader':
+      return SidebarReader
     case 'chat':
       return SidebarChat
     case 'review':

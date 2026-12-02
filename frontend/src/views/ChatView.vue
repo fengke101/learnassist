@@ -149,7 +149,7 @@ const currentConversation = computed(() =>
   display: flex;
   flex-direction: column;
   height: 100%;
-  margin: -20px -24px -28px;
+  min-height: 0;
 
   &__head {
     flex: 0 0 auto;
