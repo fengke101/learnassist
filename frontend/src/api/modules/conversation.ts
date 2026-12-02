@@ -1,7 +1,7 @@
 import { http } from '../client'
-import { DATA_SOURCE, mockDelay } from '../config'
+import { DATA_SOURCE, mockDelay, pick } from '../config'
 import { MOCK_CONVERSATIONS, MOCK_MESSAGES } from '../mock/data'
-import type { ChatMessage, Conversation } from '@/types/models'
+import type { ChatMessage, Conversation, HelpLevel } from '@/types/models'
 
 export const conversationApi = {
   async list(): Promise<Conversation[]> {
@@ -20,6 +20,29 @@ export const conversationApi = {
     }
     if (DATA_SOURCE === 'empty') return []
     return http.get<ChatMessage[]>(`/api/conversations/${conversationId}/messages`)
+  },
+
+  /** 发送一条消息，返回助手回复。流式版本后续用 SSE 替换 */
+  send(conversationId: number, content: string, helpLevel?: HelpLevel): Promise<ChatMessage> {
+    return pick<ChatMessage>({
+      mock: () => ({
+        id: Date.now(),
+        role: 'ASSISTANT' as const,
+        content: `（模拟回复）收到你的问题：${content}`,
+        helpLevel: helpLevel ?? 'L2',
+        citations: [],
+        createdAt: new Date().toISOString(),
+      }),
+      empty: () => {
+        throw new Error('后端尚未就绪，暂时无法回答')
+      },
+      api: () =>
+        http.post<ChatMessage>(`/api/conversations/${conversationId}/messages`, {
+          content,
+          helpLevel,
+        }),
+      delay: 700,
+    })
   },
 
   async create(title?: string): Promise<Conversation> {

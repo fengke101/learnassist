@@ -1,33 +1,161 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { useTheme } from '@/composables/useTheme'
+import { documentApi } from '@/api/modules/document'
+import { courseApi } from '@/api/modules/course'
+import { searchApi } from '@/api/modules/search'
+import { errorText, toast } from '@/utils/feedback'
+import type { SearchResultItem } from '@/types/models'
 
 const route = useRoute()
+const router = useRouter()
 const { current, THEMES, apply, init } = useTheme()
-
-const themeOpen = ref(false)
-const themeWrap = ref<HTMLElement | null>(null)
 
 const contextTitle = computed(() => (route.meta.title as string) || '工作台')
 
-function closeOnOutside(e: MouseEvent) {
-  if (!themeOpen.value) return
-  if (themeWrap.value && !themeWrap.value.contains(e.target as Node)) themeOpen.value = false
-}
+/* ---------------- 主题面板 ---------------- */
+const themeOpen = ref(false)
+const themeWrap = ref<HTMLElement | null>(null)
 
 function pickTheme(key: typeof THEMES[number]['key']) {
   apply(key)
   themeOpen.value = false
 }
 
-onMounted(() => {
-  init()
-  document.addEventListener('click', closeOnOutside)
+/* ---------------- 新建文档 ---------------- */
+const creating = ref(false)
+
+async function onCreate() {
+  if (creating.value) return
+  creating.value = true
+  try {
+    await documentApi.createBlank()
+    toast.success('已新建一份空白文档')
+    router.push('/docs')
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    creating.value = false
+  }
+}
+
+/* ---------------- 上传资料 ---------------- */
+const fileInput = ref<HTMLInputElement | null>(null)
+const uploading = ref(false)
+const uploadPercent = ref(0)
+
+function triggerUpload() {
+  if (uploading.value) return
+  fileInput.value?.click()
+}
+
+async function onFilePicked(ev: Event) {
+  const input = ev.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+
+  uploading.value = true
+  uploadPercent.value = 0
+  try {
+    await documentApi.upload(file, {
+      onProgress: (p) => {
+        uploadPercent.value = p
+      },
+    })
+    toast.success(`《${file.name}》已上传，正在解析`)
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    uploading.value = false
+    uploadPercent.value = 0
+  }
+}
+
+/* ---------------- 导入课程 ---------------- */
+const courseOpen = ref(false)
+const courseName = ref('')
+const importing = ref(false)
+
+async function onImportCourse() {
+  const name = courseName.value.trim()
+  if (!name) {
+    toast.info('先填课程名称')
+    return
+  }
+  importing.value = true
+  try {
+    await courseApi.importCourse({ name })
+    toast.success(`课程「${name}」已导入`)
+    courseName.value = ''
+    courseOpen.value = false
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    importing.value = false
+  }
+}
+
+/* ---------------- 搜索 ---------------- */
+const searchOpen = ref(false)
+const keyword = ref('')
+const searching = ref(false)
+const results = ref<SearchResultItem[]>([])
+let searchTimer: number | null = null
+
+watch(keyword, (k) => {
+  if (searchTimer) window.clearTimeout(searchTimer)
+  const q = k.trim()
+  if (!q) {
+    results.value = []
+    searching.value = false
+    return
+  }
+  searching.value = true
+  searchTimer = window.setTimeout(async () => {
+    try {
+      results.value = await searchApi.query(q)
+    } catch {
+      results.value = []
+    } finally {
+      searching.value = false
+    }
+  }, 260)
 })
 
-onBeforeUnmount(() => document.removeEventListener('click', closeOnOutside))
+const TYPE_LABEL: Record<SearchResultItem['type'], string> = {
+  DOCUMENT: '文档',
+  CONVERSATION: '对话',
+  KNOWLEDGE: '知识点',
+}
+
+function pickResult(r: SearchResultItem) {
+  searchOpen.value = false
+  keyword.value = ''
+  results.value = []
+  if (r.type === 'DOCUMENT') router.push({ path: '/docs', query: { doc: String(r.id) } })
+  else if (r.type === 'CONVERSATION') router.push('/chat')
+}
+
+function closePanels(e: MouseEvent) {
+  const target = e.target as Node
+  if (themeWrap.value && !themeWrap.value.contains(target)) themeOpen.value = false
+  const el = e.target as HTMLElement
+  if (!el.closest('.search-wrap')) searchOpen.value = false
+  if (!el.closest('.course-wrap')) courseOpen.value = false
+}
+
+onMounted(() => {
+  init()
+  document.addEventListener('click', closePanels)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('click', closePanels)
+  if (searchTimer) window.clearTimeout(searchTimer)
+})
 </script>
 
 <template>
@@ -48,28 +176,76 @@ onBeforeUnmount(() => document.removeEventListener('click', closeOnOutside))
     </div>
 
     <div class="actions">
-      <button class="tbtn">
+      <button class="tbtn" :disabled="creating" @click="onCreate">
         <AppIcon name="plus" :size="14" :stroke-width="2.2" />
-        新建
+        {{ creating ? '创建中…' : '新建' }}
       </button>
-      <button class="tbtn">
+
+      <button class="tbtn" :disabled="uploading" @click="triggerUpload">
         <AppIcon name="upload" :size="14" />
-        上传资料
+        {{ uploading ? `上传中 ${uploadPercent}%` : '上传资料' }}
       </button>
-      <button class="tbtn">
-        <AppIcon name="folder" :size="14" />
-        导入课程
-      </button>
+      <input ref="fileInput" type="file" class="hidden-input" @change="onFilePicked" />
+
+      <div class="course-wrap">
+        <button class="tbtn" @click.stop="courseOpen = !courseOpen">
+          <AppIcon name="folder" :size="14" />
+          导入课程
+        </button>
+
+        <div v-if="courseOpen" class="pop course-pop" @click.stop>
+          <div class="pop__title">导入课程</div>
+          <input
+            v-model="courseName"
+            class="pop__input"
+            placeholder="课程名称，如「操作系统」"
+            @keyup.enter="onImportCourse"
+          />
+          <div class="pop__actions">
+            <button class="btn btn--sm" @click="courseOpen = false">取消</button>
+            <button class="btn btn--sm btn--primary" :disabled="importing" @click="onImportCourse">
+              {{ importing ? '导入中…' : '导入' }}
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div class="tools">
+      <div class="search-wrap">
+        <div class="search" :class="{ 'is-open': searchOpen }">
+          <AppIcon name="search" :size="15" class="search__ico" />
+          <input
+            v-model="keyword"
+            class="search__input"
+            placeholder="搜索文档、对话…"
+            @focus="searchOpen = true"
+          />
+        </div>
+
+        <div v-if="searchOpen" class="pop search-pop" @click.stop>
+          <div v-if="searching" class="pop__hint">搜索中…</div>
+          <div v-else-if="!keyword.trim()" class="pop__hint">输入关键词开始搜索</div>
+          <div v-else-if="!results.length" class="pop__hint">没有找到相关内容</div>
+          <template v-else>
+            <button v-for="r in results" :key="r.type + r.id" class="result" @click="pickResult(r)">
+              <span class="result__type">{{ TYPE_LABEL[r.type] }}</span>
+              <span class="result__main">
+                <span class="result__title">{{ r.title }}</span>
+                <span v-if="r.snippet" class="result__snippet">{{ r.snippet }}</span>
+              </span>
+            </button>
+          </template>
+        </div>
+      </div>
+
       <div ref="themeWrap" class="theme">
         <button class="icon-btn" title="切换配色主题" @click.stop="themeOpen = !themeOpen">
           <AppIcon name="palette" :size="16" />
         </button>
 
-        <div v-if="themeOpen" class="theme__pop">
-          <div class="theme__title">配色主题</div>
+        <div v-if="themeOpen" class="pop theme__pop" @click.stop>
+          <div class="pop__title">配色主题</div>
           <button
             v-for="t in THEMES"
             :key="t.key"
@@ -89,8 +265,10 @@ onBeforeUnmount(() => document.removeEventListener('click', closeOnOutside))
         </div>
       </div>
 
-      <button class="icon-btn" title="搜索"><AppIcon name="search" :size="16" /></button>
-      <button class="icon-btn" title="帮助"><AppIcon name="help" :size="16" /></button>
+      <RouterLink to="/help" class="icon-btn" title="帮助">
+        <AppIcon name="help" :size="16" />
+      </RouterLink>
+
       <div class="vsep" />
       <div class="avatar">董</div>
     </div>
@@ -105,7 +283,7 @@ onBeforeUnmount(() => document.removeEventListener('click', closeOnOutside))
   padding: 0 14px;
   background: var(--card);
   border-bottom: 1px solid var(--line);
-  z-index: 30;
+  z-index: 60;
 }
 
 .brand {
@@ -178,19 +356,29 @@ onBeforeUnmount(() => document.removeEventListener('click', closeOnOutside))
   font-size: 12.5px;
   font-family: inherit;
   cursor: pointer;
+  white-space: nowrap;
   transition: background 0.14s, color 0.14s;
 
-  &:hover {
+  &:hover:not(:disabled) {
     background: var(--hover-bg);
     color: var(--text);
   }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+}
+
+.hidden-input {
+  display: none;
 }
 
 .tools {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
 }
 
 .icon-btn {
@@ -224,28 +412,169 @@ onBeforeUnmount(() => document.removeEventListener('click', closeOnOutside))
   border: 1px solid var(--primary-soft2);
 }
 
-.theme {
-  position: relative;
-
-  &__pop {
-    position: absolute;
-    right: 0;
-    top: 34px;
-    width: 216px;
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    box-shadow: var(--sh-2);
-    padding: 6px;
-    z-index: 120;
-  }
+.pop {
+  position: absolute;
+  top: 36px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: var(--sh-2);
+  padding: 8px;
+  z-index: 120;
 
   &__title {
     font-size: 10px;
     color: var(--muted);
-    padding: 6px 8px 7px;
+    padding: 4px 6px 7px;
     letter-spacing: 0.6px;
     font-weight: 600;
+  }
+
+  &__input {
+    width: 100%;
+    height: 30px;
+    padding: 0 9px;
+    border: 1px solid var(--line-2);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--text);
+    font-size: 12.5px;
+    font-family: inherit;
+    outline: none;
+
+    &:focus {
+      border-color: var(--primary);
+    }
+  }
+
+  &__actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-top: 8px;
+  }
+
+  &__hint {
+    padding: 12px 8px;
+    font-size: 11.5px;
+    color: var(--muted-2);
+    text-align: center;
+  }
+}
+
+.course-wrap {
+  position: relative;
+}
+
+.course-pop {
+  left: 0;
+  width: 236px;
+}
+
+.search-wrap {
+  position: relative;
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 9px;
+  width: 150px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  color: var(--muted);
+  transition: width 0.18s, border-color 0.18s, background 0.18s;
+
+  &__ico {
+    flex: 0 0 15px;
+  }
+
+  &__input {
+    width: 100%;
+    border: none;
+    outline: none;
+    background: transparent;
+    font-family: inherit;
+    font-size: 12.5px;
+    color: var(--text);
+
+    &::placeholder {
+      color: var(--muted-2);
+    }
+  }
+
+  &.is-open {
+    width: 240px;
+    border-color: var(--primary);
+    background: var(--card);
+    box-shadow: 0 0 0 3px var(--primary-soft);
+  }
+}
+
+.search-pop {
+  right: 0;
+  width: 300px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.result {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+
+  &:hover {
+    background: var(--hover-bg);
+  }
+
+  &__type {
+    flex: 0 0 auto;
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--primary);
+    background: var(--primary-soft);
+    padding: 1px 6px;
+    border-radius: 4px;
+    margin-top: 1px;
+  }
+
+  &__main {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  &__title {
+    font-size: 12px;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__snippet {
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+}
+
+.theme {
+  position: relative;
+
+  &__pop {
+    right: 0;
+    width: 216px;
   }
 
   &__opt {

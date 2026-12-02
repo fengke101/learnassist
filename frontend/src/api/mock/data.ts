@@ -12,6 +12,7 @@ import type {
   ProviderPreset,
   ReviewItem,
   TaskItem,
+  TodoItem,
 } from '@/types/models'
 
 export const MOCK_DOCUMENTS: DocumentItem[] = [
@@ -105,10 +106,10 @@ export const MOCK_MESSAGES: Record<number, ChatMessage[]> = {
 export const MOCK_ASSISTANT_PREVIEW: ChatMessage[] = MOCK_MESSAGES[1]
 
 export const MOCK_REVIEWS: ReviewItem[] = [
-  { id: 1, name: '进程状态转换', subject: '操作系统', reviewCount: 4 },
-  { id: 2, name: '红黑树的五种性质', subject: '数据结构', reviewCount: 3 },
-  { id: 3, name: '特征值与特征向量', subject: '线性代数', reviewCount: 2 },
-  { id: 4, name: 'TCP 拥塞控制', subject: '计算机网络', reviewCount: 1 },
+  { id: 1, name: '进程状态转换', subject: '操作系统', reviewCount: 4, mastery: 92, dueLabel: '今天' },
+  { id: 2, name: '红黑树的五种性质', subject: '数据结构', reviewCount: 3, mastery: 74, dueLabel: '今天' },
+  { id: 3, name: '特征值与特征向量', subject: '线性代数', reviewCount: 2, mastery: 61, dueLabel: '明天' },
+  { id: 4, name: 'TCP 拥塞控制', subject: '计算机网络', reviewCount: 1, mastery: 45, dueLabel: '明天' },
 ]
 
 export const MOCK_OVERVIEW: OverviewStats = {
@@ -119,6 +120,12 @@ export const MOCK_OVERVIEW: OverviewStats = {
   chatsTrend: '↑12%',
   rateTrend: '↑8%',
 }
+
+export const MOCK_TODOS: TodoItem[] = [
+  { id: 1, title: '复习「进程状态转换」', done: false, source: '第3章 操作系统', dueLabel: '今天' },
+  { id: 2, title: '整理第3章笔记', done: false, source: '第3章 操作系统', dueLabel: '今天' },
+  { id: 3, title: '提问红黑树删除', done: true, source: '数据结构', dueLabel: '昨天' },
+]
 
 export const MOCK_TASKS: TaskItem[] = [
   { id: 1, title: '数据结构-红黑树课堂录音', status: 'RUNNING', progress: 62 },

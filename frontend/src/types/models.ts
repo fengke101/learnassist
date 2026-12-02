@@ -72,9 +72,47 @@ export interface ReviewItem {
   name: string
   subject: string
   reviewCount: number
+  /** 掌握度 0-100，用于排序 */
+  mastery?: number
+  /** 下次到期时间标签 */
+  dueLabel?: string
 }
 
+/** 待复习列表的排序方式 */
+export type ReviewSortKey = 'mastery' | 'interval' | 'subject'
+
+export interface TodoItem {
+  id: number
+  title: string
+  done: boolean
+  /** 来源标签，例如「第3章 操作系统」 */
+  source?: string
+  dueLabel?: string
+}
+
+export interface SearchResultItem {
+  type: 'DOCUMENT' | 'CONVERSATION' | 'KNOWLEDGE'
+  id: number
+  title: string
+  snippet?: string
+}
+
+/** 上传/新建文档后的返回 */
+export interface CreateDocumentResult {
+  documentId: number
+  taskId?: number
+}
+
+export interface UploadOptions {
+  /** 上传进度回调，0-100 */
+  onProgress?: (percent: number) => void
+}
+
+/** 学习统计的时间范围 */
+export type StatsRange = '7d' | '30d' | 'all'
+
 export interface OverviewStats {
+  /** 本周新增资料（不随时间范围变化） */
   newDocsThisWeek: number
   totalChats: number
   independentRate: number

@@ -1,60 +1,138 @@
 import { http } from '../client'
-import { DATA_SOURCE, mockDelay } from '../config'
+import { pick } from '../config'
 import { MOCK_COURSES, MOCK_DOCUMENTS } from '../mock/data'
-import type { Course, DocQuery, DocumentItem } from '@/types/models'
+import type {
+  Course,
+  CreateDocumentResult,
+  DocQuery,
+  DocumentItem,
+  UploadOptions,
+} from '@/types/models'
 import type { PageResult } from '@/types/api'
 
+function filterMock(query: DocQuery): PageResult<DocumentItem> {
+  const page = query.page ?? 1
+  const size = query.size ?? 12
+  let rows = MOCK_DOCUMENTS
+  if (query.keyword) {
+    const k = query.keyword.toLowerCase()
+    rows = rows.filter((d) => d.title.toLowerCase().includes(k))
+  }
+  if (query.status) rows = rows.filter((d) => d.status === query.status)
+  if (query.type) rows = rows.filter((d) => d.type === query.type)
+  const start = (page - 1) * size
+  return { records: rows.slice(start, start + size), total: rows.length, page, size }
+}
+
 export const documentApi = {
-  async list(query: DocQuery = {}): Promise<PageResult<DocumentItem>> {
+  /** 文档列表（分页 + 筛选） */
+  list(query: DocQuery = {}): Promise<PageResult<DocumentItem>> {
     const page = query.page ?? 1
     const size = query.size ?? 12
-
-    if (DATA_SOURCE === 'mock') {
-      await mockDelay()
-      let rows = MOCK_DOCUMENTS
-      if (query.keyword) {
-        const k = query.keyword.toLowerCase()
-        rows = rows.filter((d) => d.title.toLowerCase().includes(k))
-      }
-      if (query.status) rows = rows.filter((d) => d.status === query.status)
-      if (query.type) rows = rows.filter((d) => d.type === query.type)
-      const start = (page - 1) * size
-      return { records: rows.slice(start, start + size), total: rows.length, page, size }
-    }
-
-    if (DATA_SOURCE === 'empty') {
-      return { records: [], total: 0, page, size }
-    }
-
-    return http.get<PageResult<DocumentItem>>('/api/documents', query as Record<string, unknown>)
+    return pick({
+      mock: () => filterMock(query),
+      empty: () => ({ records: [], total: 0, page, size }),
+      api: () => http.get<PageResult<DocumentItem>>('/api/documents', query as Record<string, unknown>),
+    })
   },
 
-  async recent(limit = 6): Promise<DocumentItem[]> {
-    if (DATA_SOURCE === 'mock') {
-      await mockDelay(160)
-      return MOCK_DOCUMENTS.slice(0, limit)
-    }
-    if (DATA_SOURCE === 'empty') return []
-    return http.get<DocumentItem[]>('/api/documents/recent', { limit })
+  /** 最近打开，用于工作台侧栏 */
+  recent(limit = 6): Promise<DocumentItem[]> {
+    return pick({
+      mock: () => MOCK_DOCUMENTS.slice(0, limit),
+      empty: () => [],
+      api: () => http.get<DocumentItem[]>('/api/documents/recent', { limit }),
+      delay: 160,
+    })
   },
 
-  async courses(): Promise<Course[]> {
-    if (DATA_SOURCE === 'mock') {
-      await mockDelay(160)
-      return MOCK_COURSES
-    }
-    if (DATA_SOURCE === 'empty') return []
-    return http.get<Course[]>('/api/documents/courses')
+  /** 课程列表 */
+  courses(): Promise<Course[]> {
+    return pick({
+      mock: () => MOCK_COURSES,
+      empty: () => [],
+      api: () => http.get<Course[]>('/api/documents/courses'),
+      delay: 160,
+    })
   },
 
-  async get(id: number): Promise<DocumentItem> {
-    if (DATA_SOURCE === 'mock') {
-      await mockDelay(160)
-      const found = MOCK_DOCUMENTS.find((d) => d.id === id)
-      if (!found) throw new Error('文档不存在')
-      return found
-    }
-    if (DATA_SOURCE === 'empty') throw new Error('文档不存在')
-    return http.get<DocumentItem>(`/api/documents/${id}`)
+  /** 单个文档详情 */
+  get(id: number): Promise<DocumentItem> {
+    return pick({
+      mock: () => {
+        const found = MOCK_DOCUMENTS.find((d) => d.id === id)
+        if (!found) throw new Error('文档不存在')
+        return found
+      },
+      empty: () => {
+        throw new Error('文档不存在')
+      },
+      api: () => http.get<DocumentItem>(`/api/documents/${id}`),
+    })
+  },
+
+  /** 新建空文档 */
+  createBlank(title?: string): Promise<CreateDocumentResult> {
+    return pick({
+      mock: () => ({ documentId: Date.now() }),
+      empty: () => {
+        throw new Error('后端尚未就绪，无法新建文档')
+      },
+      api: () => http.post<CreateDocumentResult>('/api/documents', { title }),
+      delay: 400,
+    })
+  },
+
+  /** 上传文件。真实实现走 multipart，进度由 onProgress 回调上报 */
+  upload(file: File, options: UploadOptions = {}): Promise<CreateDocumentResult> {
+    return pick({
+      mock: async () => {
+        // 模拟上传进度
+        for (let p = 0; p <= 100; p += 20) {
+          await new Promise((r) => setTimeout(r, 90))
+          options.onProgress?.(p)
+        }
+        return { documentId: Date.now(), taskId: Date.now() + 1 }
+      },
+      empty: () => {
+        options.onProgress?.(0)
+        throw new Error('后端尚未就绪，无法上传')
+      },
+      api: async () => {
+        const form = new FormData()
+        form.append('file', file)
+        return http.post<CreateDocumentResult>('/api/documents/upload', form, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+          onUploadProgress: (e) => {
+            if (e.total) options.onProgress?.(Math.round((e.loaded / e.total) * 100))
+          },
+        })
+      },
+      delay: 0,
+    })
+  },
+
+  /** 重新解析失败的文档 */
+  retry(id: number): Promise<void> {
+    return pick({
+      mock: () => undefined,
+      empty: () => {
+        throw new Error('后端尚未就绪，无法重试')
+      },
+      api: () => http.post<void>(`/api/documents/${id}/parse`),
+      delay: 500,
+    })
+  },
+
+  /** 删除文档 */
+  remove(id: number): Promise<void> {
+    return pick({
+      mock: () => undefined,
+      empty: () => {
+        throw new Error('后端尚未就绪，无法删除')
+      },
+      api: () => http.del<void>(`/api/documents/${id}`),
+      delay: 300,
+    })
   },
 }

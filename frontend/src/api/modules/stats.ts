@@ -1,7 +1,7 @@
 import { http } from '../client'
-import { DATA_SOURCE, mockDelay } from '../config'
+import { pick } from '../config'
 import { MOCK_OVERVIEW } from '../mock/data'
-import type { OverviewStats } from '@/types/models'
+import type { OverviewStats, StatsRange } from '@/types/models'
 
 const EMPTY_OVERVIEW: OverviewStats = {
   newDocsThisWeek: 0,
@@ -10,12 +10,13 @@ const EMPTY_OVERVIEW: OverviewStats = {
 }
 
 export const statsApi = {
-  async overview(): Promise<OverviewStats> {
-    if (DATA_SOURCE === 'mock') {
-      await mockDelay(180)
-      return MOCK_OVERVIEW
-    }
-    if (DATA_SOURCE === 'empty') return EMPTY_OVERVIEW
-    return http.get<OverviewStats>('/api/stats/overview')
+  /** 工作台/统计页的概览数字。range 对应时间范围下拉框 */
+  overview(range: StatsRange = '30d'): Promise<OverviewStats> {
+    return pick({
+      mock: () => MOCK_OVERVIEW,
+      empty: () => EMPTY_OVERVIEW,
+      api: () => http.get<OverviewStats>('/api/stats/overview', { range }),
+      delay: 180,
+    })
   },
 }

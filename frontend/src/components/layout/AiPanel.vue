@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { conversationApi } from '@/api/modules/conversation'
 import { useAsync } from '@/composables/useAsync'
 import { useLayoutStore } from '@/stores/layout'
 import { formatUsage, helpLevelText } from '@/utils/doc'
-import type { ChatMessage, Conversation } from '@/types/models'
+import { errorText, toast } from '@/utils/feedback'
+import type { ChatMessage, Conversation, HelpLevel } from '@/types/models'
 
 const layout = useLayoutStore()
 const draft = ref('')
@@ -25,6 +26,75 @@ const { data: messages, loading } = useAsync<ChatMessage[]>(
 watch(activeConversation, (c) => {
   if (c) void conversationApi.messages(c.id).then((m) => (messages.value = m))
 })
+
+/* 帮助强度 */
+const HELP_LEVELS: { key: HelpLevel; label: string }[] = [
+  { key: 'L1', label: '直接解答' },
+  { key: 'L2', label: '给提示' },
+  { key: 'L3', label: '引导思考' },
+]
+const helpLevel = ref<HelpLevel>('L2')
+
+/* 发送 */
+const sending = ref(false)
+const localMessages = ref<ChatMessage[]>([])
+const bodyRef = ref<HTMLElement | null>(null)
+
+const displayMessages = computed<ChatMessage[]>(() => [
+  ...messages.value,
+  ...localMessages.value,
+])
+
+/** 新消息进来后滚到底部，否则用户看不到刚发出的内容 */
+function scrollToBottom() {
+  void nextTick(() => {
+    const el = bodyRef.value
+    if (el) el.scrollTop = el.scrollHeight
+  })
+}
+
+watch(displayMessages, scrollToBottom, { deep: true })
+watch(sending, scrollToBottom)
+
+async function onSend() {
+  const content = draft.value.trim()
+  if (!content || sending.value) return
+
+  const conversationId = activeConversation.value?.id
+  if (conversationId == null) {
+    toast.info('后端接入后会在这里直接开一段新对话')
+    return
+  }
+
+  localMessages.value.push({
+    id: Date.now(),
+    role: 'USER',
+    content,
+    citations: [],
+    createdAt: new Date().toISOString(),
+  })
+  draft.value = ''
+  sending.value = true
+
+  scrollToBottom()
+
+  try {
+    const reply = await conversationApi.send(conversationId, content, helpLevel.value)
+    localMessages.value.push(reply)
+    scrollToBottom()
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    sending.value = false
+  }
+}
+
+/** Enter 发送，Shift+Enter 换行 */
+function onKeydown(e: KeyboardEvent) {
+  if (e.key !== 'Enter' || e.shiftKey) return
+  e.preventDefault()
+  void onSend()
+}
 </script>
 
 <template>
@@ -37,12 +107,12 @@ watch(activeConversation, (c) => {
       </button>
     </div>
 
-    <div class="ai__body">
+    <div ref="bodyRef" class="ai__body">
       <template v-if="loading">
         <div v-for="i in 3" :key="i" class="sk sk--bubble" />
       </template>
 
-      <template v-else-if="!messages.length">
+      <template v-else-if="!displayMessages.length">
         <div class="ai__empty">
           <div class="ai__empty-title">还没有对话</div>
           <div class="ai__empty-desc">传完资料后，在这里直接提问，回答会带原文出处。</div>
@@ -50,7 +120,12 @@ watch(activeConversation, (c) => {
       </template>
 
       <template v-else>
-        <div v-for="m in messages" :key="m.id" class="msg" :class="'msg--' + m.role.toLowerCase()">
+        <div
+          v-for="m in displayMessages"
+          :key="m.id"
+          class="msg"
+          :class="'msg--' + m.role.toLowerCase()"
+        >
           <div v-if="m.helpLevel" class="msg__level" :class="'lv-' + m.helpLevel">
             {{ m.helpLevel }} · {{ helpLevelText(m.helpLevel) }}
           </div>
@@ -63,6 +138,12 @@ watch(activeConversation, (c) => {
           </div>
           <div v-if="m.tokenIn != null" class="msg__meta">{{ formatUsage(m) }}</div>
         </div>
+
+        <div v-if="sending" class="msg msg--assistant">
+          <div class="msg__bubble msg__bubble--typing">
+            <i /><i /><i />
+          </div>
+        </div>
       </template>
     </div>
 
@@ -72,14 +153,20 @@ watch(activeConversation, (c) => {
         回答附带原文出处，可点击跳转
       </div>
       <div class="composer">
-        <textarea v-model="draft" placeholder="问点什么…" rows="2" />
+        <textarea
+          v-model="draft"
+          placeholder="问点什么…"
+          rows="2"
+          @keydown="onKeydown"
+        />
         <div class="composer__bar">
-          <button class="composer__mode">
+          <div class="mode">
             <AppIcon name="spark" :size="11" />
-            帮助强度：给提示
-            <AppIcon name="chevron-down" :size="11" :stroke-width="2.5" />
-          </button>
-          <button class="composer__send" :disabled="!draft.trim()">
+            <select v-model="helpLevel" class="mode__sel">
+              <option v-for="l in HELP_LEVELS" :key="l.key" :value="l.key">{{ l.label }}</option>
+            </select>
+          </div>
+          <button class="composer__send" :disabled="!draft.trim() || sending" @click="onSend">
             <AppIcon name="send" :size="14" />
           </button>
         </div>
@@ -236,6 +323,28 @@ watch(activeConversation, (c) => {
     border-bottom-left-radius: 3px;
   }
 
+  &__bubble--typing {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 34px;
+
+    i {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--muted-2);
+      animation: blink 1.2s infinite;
+
+      &:nth-child(2) {
+        animation-delay: 0.2s;
+      }
+      &:nth-child(3) {
+        animation-delay: 0.4s;
+      }
+    }
+  }
+
   &__chips {
     display: flex;
     flex-wrap: wrap;
@@ -246,6 +355,17 @@ watch(activeConversation, (c) => {
   &__meta {
     font-size: 10px;
     color: var(--muted-2);
+  }
+}
+
+@keyframes blink {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+  }
+  40% {
+    opacity: 1;
   }
 }
 
@@ -330,25 +450,6 @@ watch(activeConversation, (c) => {
     margin-top: 6px;
   }
 
-  &__mode {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 24px;
-    padding: 0 8px;
-    border-radius: 5px;
-    border: 1px solid var(--line-2);
-    background: var(--card);
-    color: var(--text-2);
-    font-size: 11px;
-    font-family: inherit;
-    cursor: pointer;
-
-    &:hover {
-      background: var(--hover-bg);
-    }
-  }
-
   &__send {
     margin-left: auto;
     width: 28px;
@@ -369,6 +470,30 @@ watch(activeConversation, (c) => {
     &:not(:disabled):hover {
       background: var(--primary-d);
     }
+  }
+}
+
+.mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 6px 0 8px;
+  border-radius: 5px;
+  border: 1px solid var(--line-2);
+  background: var(--card);
+  color: var(--text-2);
+  font-size: 11px;
+
+  &__sel {
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--text-2);
+    font-family: inherit;
+    font-size: 11px;
+    cursor: pointer;
+    padding-right: 2px;
   }
 }
 </style>

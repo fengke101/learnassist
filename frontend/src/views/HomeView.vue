@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { healthApi } from '@/api/modules/health'
 import { statsApi } from '@/api/modules/stats'
@@ -7,8 +8,10 @@ import { documentApi } from '@/api/modules/document'
 import { reviewApi } from '@/api/modules/review'
 import { useAsync } from '@/composables/useAsync'
 import { docIcon, docKind, docMeta, statusClass, statusText } from '@/utils/doc'
-import type { DocumentItem, OverviewStats, ReviewItem } from '@/types/models'
+import { errorText, toast } from '@/utils/feedback'
+import type { DocumentItem, OverviewStats, ReviewItem, ReviewSortKey } from '@/types/models'
 
+const router = useRouter()
 const backendOk = ref<boolean | null>(null)
 
 const { data: overview, loading: loadingOverview } = useAsync<OverviewStats>(
@@ -16,12 +19,35 @@ const { data: overview, loading: loadingOverview } = useAsync<OverviewStats>(
   { newDocsThisWeek: 0, totalChats: 0, independentRate: 0 },
 )
 
-const { data: docPage, loading: loadingDocs, error: docsError, reload: reloadDocs } = useAsync(
-  () => documentApi.list({ size: 6 }),
-  { records: [] as DocumentItem[], total: 0, page: 1, size: 6 },
-)
+const {
+  data: docPage,
+  loading: loadingDocs,
+  error: docsError,
+  reload: reloadDocs,
+} = useAsync(() => documentApi.list({ size: 6 }), {
+  records: [] as DocumentItem[],
+  total: 0,
+  page: 1,
+  size: 6,
+})
 
-const { data: reviews, loading: loadingReviews } = useAsync<ReviewItem[]>(() => reviewApi.queue(), [])
+const reviewSort = ref<ReviewSortKey>('mastery')
+const {
+  data: reviews,
+  loading: loadingReviews,
+  error: reviewsError,
+  reload: reloadReviews,
+} = useAsync<ReviewItem[]>(() => reviewApi.queue(reviewSort.value), [])
+
+watch(reviewSort, () => {
+  void reloadReviews()
+})
+
+const SORT_OPTIONS: { key: ReviewSortKey; label: string }[] = [
+  { key: 'mastery', label: '按掌握度' },
+  { key: 'interval', label: '按间隔' },
+  { key: 'subject', label: '按学科' },
+]
 
 const statCards = computed(() => [
   {
@@ -31,6 +57,7 @@ const statCards = computed(() => [
     unit: '',
     label: '本周新增资料',
     trend: overview.value.newDocsTrend ?? '',
+    to: '/docs',
   },
   {
     icon: 'chat',
@@ -39,6 +66,7 @@ const statCards = computed(() => [
     unit: '',
     label: '累计问答',
     trend: overview.value.chatsTrend ?? '',
+    to: '/chat',
   },
   {
     icon: 'check',
@@ -47,8 +75,38 @@ const statCards = computed(() => [
     unit: '%',
     label: '独立完成率',
     trend: overview.value.rateTrend ?? '',
+    to: '/stats',
   },
 ])
+
+const retryingId = ref<number | null>(null)
+
+async function onRetry(d: DocumentItem) {
+  if (retryingId.value != null) return
+  retryingId.value = d.id
+  try {
+    await documentApi.retry(d.id)
+    toast.success('已提交重新解析')
+    await reloadDocs()
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    retryingId.value = null
+  }
+}
+
+function startLearning() {
+  if (reviews.value.length) router.push('/review')
+  else router.push('/docs')
+}
+
+function openDoc(d: DocumentItem) {
+  router.push({ path: '/docs', query: { doc: String(d.id) } })
+}
+
+function openReview(r: ReviewItem) {
+  router.push({ path: '/review', query: { item: String(r.id) } })
+}
 
 onMounted(async () => {
   try {
@@ -74,7 +132,7 @@ onMounted(async () => {
           <i />
           {{ backendOk === null ? '检测中' : backendOk ? '后端已连接' : '后端未连接' }}
         </span>
-        <button class="btn btn--primary">
+        <button class="btn btn--primary" @click="startLearning">
           <AppIcon name="send" :size="13" />
           开始学习
         </button>
@@ -82,7 +140,7 @@ onMounted(async () => {
     </header>
 
     <section class="stats">
-      <div v-for="s in statCards" :key="s.label" class="stat">
+      <RouterLink v-for="s in statCards" :key="s.label" :to="s.to" class="stat">
         <div class="stat__ico" :class="'stat__ico--' + s.cls">
           <AppIcon :name="s.icon" :size="15" />
         </div>
@@ -93,7 +151,7 @@ onMounted(async () => {
           <div class="stat__label">{{ s.label }}</div>
         </div>
         <div v-if="s.trend && !loadingOverview" class="stat__trend">{{ s.trend }}</div>
-      </div>
+      </RouterLink>
     </section>
 
     <section class="card">
@@ -124,7 +182,7 @@ onMounted(async () => {
       </div>
 
       <div v-else class="rows">
-        <div v-for="d in docPage.records" :key="d.id" class="row">
+        <div v-for="d in docPage.records" :key="d.id" class="row" @click="openDoc(d)">
           <div class="row__ico" :class="'row__ico--' + docKind(d.type)">
             <AppIcon :name="docIcon(d.type)" :size="15" />
           </div>
@@ -140,7 +198,14 @@ onMounted(async () => {
           </div>
           <div class="row__right">
             <span class="badge" :class="'badge--' + statusClass(d)">{{ statusText(d) }}</span>
-            <button v-if="d.status === 'FAILED'" class="btn btn--sm">重试</button>
+            <button
+              v-if="d.status === 'FAILED'"
+              class="btn btn--sm"
+              :disabled="retryingId === d.id"
+              @click.stop="onRetry(d)"
+            >
+              {{ retryingId === d.id ? '提交中…' : '重试' }}
+            </button>
           </div>
         </div>
       </div>
@@ -150,13 +215,20 @@ onMounted(async () => {
       <div class="card__head">
         <span class="card__title">待复习</span>
         <span v-if="reviews.length" class="count">{{ reviews.length }}</span>
-        <span class="card__sub card__sub--right">按掌握度与间隔排序</span>
+        <select v-model="reviewSort" class="sel card__sub--right">
+          <option v-for="o in SORT_OPTIONS" :key="o.key" :value="o.key">{{ o.label }}</option>
+        </select>
       </div>
 
       <div v-if="loadingReviews" class="rows">
         <div v-for="i in 3" :key="i" class="row row--compact row--skeleton">
           <div class="sk sk--line" />
         </div>
+      </div>
+
+      <div v-else-if="reviewsError" class="state">
+        <span>{{ reviewsError }}</span>
+        <button class="btn btn--sm" @click="reloadReviews()">重试</button>
       </div>
 
       <div v-else-if="!reviews.length" class="state">
@@ -170,8 +242,9 @@ onMounted(async () => {
             <span class="badge badge--wait">{{ r.subject }}</span>
           </div>
           <div class="row__right">
+            <span v-if="r.mastery != null" class="row__meta">掌握 {{ r.mastery }}%</span>
             <span class="row__meta">第 {{ r.reviewCount }} 次</span>
-            <button class="btn btn--sm">复习</button>
+            <button class="btn btn--sm" @click="openReview(r)">复习</button>
           </div>
         </div>
       </div>
@@ -263,6 +336,15 @@ onMounted(async () => {
   border: 1px solid var(--line);
   border-radius: var(--r);
   box-shadow: var(--sh);
+  text-decoration: none;
+  color: inherit;
+  transition: 0.16s;
+
+  &:hover {
+    border-color: var(--line-2);
+    box-shadow: var(--sh-2);
+    transform: translateY(-1px);
+  }
 
   &__ico {
     width: 29px;
@@ -356,6 +438,23 @@ onMounted(async () => {
   }
 }
 
+.sel {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid var(--line-2);
+  background: var(--card);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-family: inherit;
+  cursor: pointer;
+
+  &:focus {
+    outline: none;
+    border-color: var(--primary);
+  }
+}
+
 .count {
   font-size: 10.5px;
   font-weight: 600;
@@ -377,6 +476,7 @@ onMounted(async () => {
   height: 52px;
   padding: 0 14px;
   border-bottom: 1px solid var(--line);
+  cursor: pointer;
 
   &:last-child {
     border-bottom: none;
@@ -388,6 +488,7 @@ onMounted(async () => {
 
   &--compact {
     height: 44px;
+    cursor: default;
   }
 
   &--skeleton {
