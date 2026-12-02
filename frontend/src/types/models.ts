@@ -147,6 +147,22 @@ export interface CostPoint {
   tokens: number
 }
 
+/* ==================== 反馈 ==================== */
+
+export type FeedbackType = 'bug' | 'suggestion' | 'other'
+
+export interface FeedbackPayload {
+  type: FeedbackType
+  content: string
+  /** 选填联系方式 */
+  contact?: string
+}
+
+export interface FeedbackResult {
+  ticketId: number
+  message: string
+}
+
 /** 统计页的完整数据 */
 export interface StatsDetail {
   range: StatsRange

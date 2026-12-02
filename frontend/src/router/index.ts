@@ -18,7 +18,7 @@ export const routes: RouteRecordRaw[] = [
       { path: 'review', name: 'review', component: () => import('@/views/ReviewView.vue'), meta: { title: '复习' } },
       { path: 'stats', name: 'stats', component: () => import('@/views/StatsView.vue'), meta: { title: '学习统计' } },
       { path: 'settings', name: 'settings', component: () => import('@/views/SettingsView.vue'), meta: { title: '设置' } },
-      { path: 'help', name: 'help', component: () => import('@/views/PlaceholderView.vue'), meta: { title: '帮助' } },
+      { path: 'help', name: 'help', component: () => import('@/views/HelpView.vue'), meta: { title: '帮助' } },
     ],
   },
   {
