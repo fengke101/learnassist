@@ -83,7 +83,7 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
       </div>
     </div>
 
-    <section class="card block">
+    <section id="set-provider" class="card block">
       <div class="block__head">
         <span class="block__title">选择厂商</span>
         <span class="block__sub">选中后自动填写 Base URL</span>
@@ -108,7 +108,7 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
     </section>
 
     <div class="cols">
-      <section class="card block">
+      <section id="set-params" class="card block">
         <div class="block__head"><span class="block__title">连接参数</span></div>
         <div class="form">
           <label class="field">
@@ -209,7 +209,7 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
           </div>
         </section>
 
-        <section class="card block">
+        <section id="set-models" class="card block">
           <div class="block__head">
             <span class="block__title">已配置的模型</span>
             <span class="block__sub">{{ configs.length }} 个</span>

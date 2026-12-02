@@ -1,11 +1,29 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { conversationApi } from '@/api/modules/conversation'
 import { useAsync } from '@/composables/useAsync'
 import type { Conversation } from '@/types/models'
 
-const { data: conversations, loading } = useAsync<Conversation[]>(() => conversationApi.list(), [])
+const route = useRoute()
+const router = useRouter()
+
+const { data: conversations, loading } = useAsync<Conversation[]>(
+  () => conversationApi.list(),
+  [],
+)
+
+/** 当前会话：优先吃 URL 上的 ?conv=，否则取第一条 */
+const activeId = computed(() => {
+  const q = route.query.conv
+  if (typeof q === 'string' && q) return Number(q)
+  return conversations.value[0]?.id ?? null
+})
+
+function pick(c: Conversation) {
+  void router.replace({ path: '/chat', query: { conv: String(c.id) } })
+}
 
 const grouped = computed(() => {
   const order: Conversation['group'][] = ['today', 'yesterday', 'earlier']
@@ -22,7 +40,7 @@ const grouped = computed(() => {
 
 <template>
   <div class="sn-head">对话</div>
-  <button class="sn-new">
+  <button class="sn-new" @click="router.push('/chat')">
     <AppIcon name="plus" :size="14" :stroke-width="2.2" />
     新对话
   </button>
@@ -38,7 +56,13 @@ const grouped = computed(() => {
     <template v-else>
       <div v-for="g in grouped" :key="g.key" class="sn-group">
         <div class="sn-label">{{ g.label }}</div>
-        <button v-for="(c, i) in g.items" :key="c.id" class="sn-item" :class="{ 'is-active': g.key === 'today' && i === 0 }">
+        <button
+          v-for="c in g.items"
+          :key="c.id"
+          class="sn-item"
+          :class="{ 'is-active': c.id === activeId }"
+          @click="pick(c)"
+        >
           <span class="sn-item__ell">{{ c.title }}</span>
         </button>
       </div>

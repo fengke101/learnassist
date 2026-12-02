@@ -1,18 +1,40 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { useAuthStore } from '@/stores/auth'
+import { scrollToSection } from '@/utils/scroll'
 import { toast } from '@/utils/feedback'
 
 const auth = useAuthStore()
 const router = useRouter()
 
-const items = [
-  { icon: 'card', label: '账号资料' },
-  { icon: 'shield', label: '登录安全' },
-  { icon: 'spark', label: '偏好设置' },
-  { icon: 'folder', label: '数据与隐私' },
+interface NavItem {
+  icon: string
+  label: string
+  section: string
+  /** 需要用 query 触发额外行为 */
+  query?: string
+}
+
+const items: NavItem[] = [
+  { icon: 'card', label: '账号资料', section: 'profile-account' },
+  { icon: 'shield', label: '登录安全', section: 'profile-security', query: 'security' },
+  { icon: 'spark', label: '偏好设置', section: 'profile-prefs' },
+  { icon: 'folder', label: '数据与隐私', section: 'profile-data' },
 ]
+
+const active = ref('profile-account')
+
+function onNavigate(it: NavItem) {
+  active.value = it.section
+  if (it.query) {
+    void router.replace({ path: '/profile', query: { section: it.query } })
+  } else {
+    void router.replace({ path: '/profile' })
+    scrollToSection(it.section)
+  }
+}
 
 async function onLogout() {
   if (!window.confirm('确定要退出登录？')) return
@@ -35,7 +57,13 @@ async function onLogout() {
 
     <div class="sn-group">
       <div class="sn-label">设置</div>
-      <button v-for="(it, i) in items" :key="it.label" class="sn-item" :class="{ 'is-active': i === 0 }">
+      <button
+        v-for="it in items"
+        :key="it.label"
+        class="sn-item"
+        :class="{ 'is-active': active === it.section }"
+        @click="onNavigate(it)"
+      >
         <AppIcon :name="it.icon" :size="15" />
         <span class="sn-item__ell">{{ it.label }}</span>
       </button>

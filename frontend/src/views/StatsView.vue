@@ -117,7 +117,7 @@ function barHeight(cost: number): string {
     </div>
 
     <template v-else>
-      <section class="metrics">
+      <section id="stat-metrics" class="metrics">
         <div v-for="m in metrics" :key="m.key" class="metric">
           <div class="metric__ico" :class="'metric__ico--' + m.cls">
             <AppIcon :name="m.icon" :size="15" />
@@ -131,7 +131,7 @@ function barHeight(cost: number): string {
         </div>
       </section>
 
-      <section class="card chart-card">
+      <section id="stat-chart" class="card chart-card">
         <div class="chart-card__head">
           <span class="chart-card__title">帮助强度 与 独立完成率</span>
           <div class="legend">
@@ -153,7 +153,7 @@ function barHeight(cost: number): string {
       </section>
 
       <div class="cols">
-        <section class="card">
+        <section id="stat-mastery" class="card">
           <div class="block__head">
             <span class="block__title">知识点掌握度</span>
             <span class="block__sub">按薄弱排序</span>
@@ -179,7 +179,7 @@ function barHeight(cost: number): string {
           </div>
         </section>
 
-        <section class="card">
+        <section id="stat-cost" class="card">
           <div class="block__head">
             <span class="block__title">最近 7 天消耗</span>
             <span class="block__sub">{{ detail.totalCost.toFixed(2) }} 元</span>

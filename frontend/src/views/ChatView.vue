@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { conversationApi } from '@/api/modules/conversation'
 import { useAsync } from '@/composables/useAsync'
@@ -15,6 +16,7 @@ const SUGGESTIONS = [
 ]
 
 const layout = useLayoutStore()
+const route = useRoute()
 const draft = ref('')
 
 // 对话页中间的对话区已经承担了 AI 交互，右侧面板在这里是重复的
@@ -26,7 +28,18 @@ const { data: conversations, loading: loadingConversations } = useAsync<Conversa
   [],
 )
 
-const currentId = ref<number | null>(null)
+const currentId = ref<number | null>(
+  typeof route.query.conv === 'string' && route.query.conv ? Number(route.query.conv) : null,
+)
+
+// 侧栏切换会话时同步到这里
+watch(
+  () => route.query.conv,
+  (v) => {
+    const id = typeof v === 'string' && v ? Number(v) : null
+    if (id != null && id !== currentId.value) currentId.value = id
+  },
+)
 
 const { data: messages, loading: loadingMessages, error: messagesError, reload: reloadMessages } =
   useAsync<ChatMessage[]>(

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { authApi } from '@/api/modules/auth'
 import { useAuthStore } from '@/stores/auth'
@@ -9,6 +9,7 @@ import { errorText, toast } from '@/utils/feedback'
 import type { HelpLevel } from '@/types/models'
 
 const auth = useAuthStore()
+const route = useRoute()
 const router = useRouter()
 const { current, THEMES, apply } = useTheme()
 
@@ -42,6 +43,19 @@ async function onSaveProfile() {
 
 /* ---------------- 改密码 ---------------- */
 const pwdOpen = ref(false)
+
+// 侧栏点「登录安全」时通过 query 打开改密码区
+watch(
+  () => route.query.section,
+  async (v) => {
+    if (v === 'security') {
+      pwdOpen.value = true
+      await nextTick()
+      document.getElementById('profile-security')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  },
+  { immediate: true },
+)
 const pwdForm = reactive({ old: '', next: '', confirm: '' })
 const savingPwd = ref(false)
 
@@ -140,7 +154,7 @@ const joinedAt = computed(() => {
     </section>
 
     <!-- 资料 -->
-    <section class="card block">
+    <section id="profile-account" class="card block">
       <div class="block__head"><span class="block__title">账号资料</span></div>
       <div class="form">
         <label class="field">
@@ -160,7 +174,7 @@ const joinedAt = computed(() => {
     </section>
 
     <!-- 修改密码 -->
-    <section v-if="pwdOpen" class="card block">
+    <section v-if="pwdOpen" id="profile-security" class="card block">
       <div class="block__head">
         <span class="block__title">修改密码</span>
         <button class="btn btn--sm" style="margin-left: auto" @click="pwdOpen = false">取消</button>
@@ -190,7 +204,7 @@ const joinedAt = computed(() => {
     </section>
 
     <!-- 偏好 -->
-    <section class="card block">
+    <section id="profile-prefs" class="card block">
       <div class="block__head">
         <span class="block__title">默认帮助强度</span>
         <span class="block__sub">决定 AI 给答案的积极程度</span>
@@ -229,7 +243,7 @@ const joinedAt = computed(() => {
     </section>
 
     <!-- 数据 -->
-    <section class="card block">
+    <section id="profile-data" class="card block">
       <div class="block__head"><span class="block__title">数据与隐私</span></div>
       <div class="datarows">
         <div class="datarow">
