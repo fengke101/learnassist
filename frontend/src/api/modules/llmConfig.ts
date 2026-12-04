@@ -32,7 +32,20 @@ export const llmConfigApi = {
 
   /**
    * 拉取厂商可用模型列表。
-   * 由后端代为请求 {baseUrl}/models，避免浏览器跨域和 Key 暴露。
+   *
+   * 为什么必须走后端，不能前端直连：
+   *   1. OpenAI / DeepSeek / 通义 / 智谱 / Moonshot 等厂商的 API 不返回
+   *      Access-Control-Allow-Origin，浏览器直连会被 CORS 拦截。
+   *   2. 前端直连会把 apiKey 暴露在浏览器网络面板里，与「密钥加密存储、
+   *      仅在内存解密」的产品承诺相悖。
+   *   3. 生产环境是 HTTPS，直连 http://localhost:11434 这类本地服务会被
+   *      当作混合内容拦截。
+   *
+   * 后端实现该接口时必须做三件事：
+   *   1. SSRF 白名单：baseUrl 是不可信输入，需校验域名，禁止访问内网地址
+   *      （127.0.0.1 / 10.x / 192.168.x / 169.254.x 等），否则可被用来探测内网。
+   *   2. 日志脱敏：调用日志只记域名与状态码，绝不记录 apiKey 与请求头。
+   *   3. 上游不支持 /models 时返回 501，前端会降级到预设列表。
    */
   listModels(payload: { baseUrl: string; apiKey: string }): Promise<RemoteModel[]> {
     return pick<RemoteModel[]>({
