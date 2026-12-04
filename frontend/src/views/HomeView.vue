@@ -124,7 +124,7 @@ onMounted(async () => {
       <div>
         <h1 class="home__title">下午好，董同学</h1>
         <p class="home__sub">
-          今天有 {{ docPage.total }} 份资料待处理，{{ reviews.length }} 个知识点待复习
+          共 {{ docPage.total }} 份资料 · {{ reviews.length }} 个知识点待复习
         </p>
       </div>
       <div class="home__head-right">

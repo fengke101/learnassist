@@ -3,6 +3,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { authApi } from '@/api/modules/auth'
+import { accountApi } from '@/api/modules/account'
 import { useAuthStore } from '@/stores/auth'
 import { useTheme } from '@/composables/useTheme'
 import { errorText, toast } from '@/utils/feedback'
@@ -98,6 +99,38 @@ function pickHelp(level: HelpLevel) {
 
 /* ---------------- 数据 ---------------- */
 const clearing = ref(false)
+const exporting = ref(false)
+const deleting = ref(false)
+
+async function onExport() {
+  if (exporting.value) return
+  exporting.value = true
+  try {
+    const res = await accountApi.exportData()
+    toast.success('已生成导出包：' + res.summary)
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    exporting.value = false
+  }
+}
+
+async function onDeleteAccount() {
+  if (deleting.value) return
+  const pwd = window.prompt('注销会永久删除账号及全部数据。请输入密码确认：')
+  if (!pwd) return
+  deleting.value = true
+  try {
+    await accountApi.deleteAccount(pwd)
+    toast.success('账号已注销')
+    await auth.logout()
+    void router.push('/login')
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    deleting.value = false
+  }
+}
 
 async function onClearLocal() {
   if (clearing.value) return
@@ -251,7 +284,9 @@ const joinedAt = computed(() => {
             <div class="datarow__title">导出全部数据</div>
             <div class="datarow__desc">把文档、笔记、复习记录打包下载</div>
           </div>
-          <button class="btn btn--sm" @click="toast.info('导出功能待后端支持')">导出</button>
+          <button class="btn btn--sm" :disabled="exporting" @click="onExport">
+            {{ exporting ? '打包中…' : '导出' }}
+          </button>
         </div>
         <div class="datarow">
           <div>
@@ -267,8 +302,8 @@ const joinedAt = computed(() => {
             <div class="datarow__title">注销账号</div>
             <div class="datarow__desc">永久删除账号及全部数据，不可恢复</div>
           </div>
-          <button class="btn btn--sm datarow__danger" @click="toast.info('注销需要人工审核，请联系管理员')">
-            注销
+          <button class="btn btn--sm datarow__danger" :disabled="deleting" @click="onDeleteAccount">
+            {{ deleting ? '处理中…' : '注销' }}
           </button>
         </div>
       </div>

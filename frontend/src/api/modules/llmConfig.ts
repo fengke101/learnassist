@@ -1,30 +1,74 @@
 import { http } from '../client'
-import { DATA_SOURCE, mockDelay } from '../config'
+import { pick } from '../config'
 import { MOCK_LLM_CONFIGS, MOCK_PROVIDER_PRESETS } from '../mock/data'
-import type { ConnectionTestResult, LlmConfig, ProviderPreset } from '@/types/models'
+import type {
+  ConnectionTestResult,
+  LlmConfig,
+  LlmConfigInput,
+  ProviderPreset,
+} from '@/types/models'
 
 export const llmConfigApi = {
-  async list(): Promise<LlmConfig[]> {
-    if (DATA_SOURCE === 'mock') {
-      await mockDelay(180)
-      return MOCK_LLM_CONFIGS
-    }
-    if (DATA_SOURCE === 'empty') return []
-    return http.get<LlmConfig[]>('/api/llm-configs')
+  /** 已配置的模型列表 */
+  list(): Promise<LlmConfig[]> {
+    return pick({
+      mock: () => MOCK_LLM_CONFIGS,
+      empty: () => [],
+      api: () => http.get<LlmConfig[]>('/api/llm-configs'),
+      delay: 180,
+    })
   },
 
   /** 厂商预设是前端常量，不依赖后端 */
-  async presets(): Promise<ProviderPreset[]> {
-    if (DATA_SOURCE === 'api') {
-      return http.get<ProviderPreset[]>('/api/llm-configs/presets')
-    }
-    return MOCK_PROVIDER_PRESETS
+  presets(): Promise<ProviderPreset[]> {
+    return pick({
+      mock: () => MOCK_PROVIDER_PRESETS,
+      empty: () => MOCK_PROVIDER_PRESETS,
+      api: () => http.get<ProviderPreset[]>('/api/llm-configs/presets'),
+      delay: 120,
+    })
   },
 
-  async test(id: number): Promise<ConnectionTestResult> {
-    if (DATA_SOURCE === 'mock') {
-      await mockDelay(700)
-      return {
+  /** 新建或更新一套配置。id 为空表示新建 */
+  save(payload: LlmConfigInput, id?: number): Promise<LlmConfig> {
+    return pick<LlmConfig>({
+      mock: () => ({
+        id: id ?? Date.now(),
+        name: payload.name,
+        scope: payload.scope,
+        baseUrl: payload.baseUrl,
+        apiKeyMasked: payload.apiKey ? 'sk-****' + payload.apiKey.slice(-4) : 'sk-****9f2a',
+        model: payload.model,
+        dim: payload.dim,
+        isDefault: payload.isDefault ?? false,
+      }),
+      empty: () => {
+        throw new Error('后端尚未就绪，无法保存配置')
+      },
+      api: () =>
+        id
+          ? http.put<LlmConfig>(`/api/llm-configs/${id}`, payload)
+          : http.post<LlmConfig>('/api/llm-configs', payload),
+      delay: 460,
+    })
+  },
+
+  /** 删除一套配置 */
+  remove(id: number): Promise<void> {
+    return pick({
+      mock: () => undefined,
+      empty: () => {
+        throw new Error('后端尚未就绪，无法删除配置')
+      },
+      api: () => http.del<void>(`/api/llm-configs/${id}`),
+      delay: 320,
+    })
+  },
+
+  /** 测试连接 */
+  test(id: number): Promise<ConnectionTestResult> {
+    return pick<ConnectionTestResult>({
+      mock: () => ({
         ok: true,
         latencyMs: 412,
         models: ['deepseek-chat', 'deepseek-reasoner'],
@@ -32,9 +76,12 @@ export const llmConfigApi = {
         tokenOut: 8,
         costEstimate: 0.0001,
         capabilities: { stream: true, jsonMode: true, systemRole: true, toolCall: false },
-      }
-    }
-    if (DATA_SOURCE === 'empty') throw new Error('还没有保存任何配置')
-    return http.post<ConnectionTestResult>(`/api/llm-configs/${id}/test`)
+      }),
+      empty: () => {
+        throw new Error('还没有保存任何配置')
+      },
+      api: () => http.post<ConnectionTestResult>(`/api/llm-configs/${id}/test`),
+      delay: 700,
+    })
   },
 }

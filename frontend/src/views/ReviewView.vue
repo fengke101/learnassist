@@ -110,6 +110,14 @@ function next() {
   }
 }
 
+/** 跳过当前题：不计入作答记录 */
+function skipCurrent() {
+  if (phase.value === 'idle' || phase.value === 'finished') return
+  index.value += 1
+  if (index.value >= total.value) phase.value = 'finished'
+  else void loadQuestion(index.value)
+}
+
 function backToQueue() {
   phase.value = 'idle'
   question.value = null
@@ -153,7 +161,7 @@ const optionClass = (key: string) => {
           <button class="btn btn--primary" @click="startReview">再来一轮</button>
         </template>
         <template v-else>
-          <button class="btn" :disabled="!total">跳过</button>
+          <button class="btn" :disabled="!total" @click="skipCurrent">跳过</button>
           <button class="btn btn--primary" :disabled="!total" @click="startReview">
             开始复习
           </button>

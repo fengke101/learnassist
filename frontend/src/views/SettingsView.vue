@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { llmConfigApi } from '@/api/modules/llmConfig'
 import { useAsync } from '@/composables/useAsync'
+import { errorText, toast } from '@/utils/feedback'
 import type { ConnectionTestResult, LlmConfig, LlmScope, ProviderPreset } from '@/types/models'
 
 const { data: presets, loading: loadingPresets } = useAsync<ProviderPreset[]>(
@@ -46,6 +47,77 @@ watch(
   { immediate: true },
 )
 
+/* ---------------- 新增 / 编辑 / 保存 ---------------- */
+const editingId = ref<number | null>(null)
+const saving = ref(false)
+
+function startCreate() {
+  editingId.value = null
+  form.name = ''
+  form.apiKey = ''
+  picked.value = 'deepseek'
+}
+
+function startEdit(c: LlmConfig) {
+  editingId.value = c.id
+  form.name = c.name
+  form.scope = c.scope
+  form.baseUrl = c.baseUrl
+  form.model = c.model
+  form.apiKey = ''
+}
+
+async function onSave() {
+  if (!form.name.trim()) {
+    toast.info('先给这套配置起个名字')
+    return
+  }
+  if (!form.baseUrl.trim()) {
+    toast.info('填写 Base URL')
+    return
+  }
+  if (!form.model) {
+    toast.info('选择或填写模型名')
+    return
+  }
+  if (editingId.value == null && !form.apiKey.trim()) {
+    toast.info('新建配置需要填写 API Key')
+    return
+  }
+  saving.value = true
+  try {
+    await llmConfigApi.save(
+      {
+        name: form.name.trim(),
+        scope: form.scope,
+        baseUrl: form.baseUrl.trim(),
+        apiKey: form.apiKey.trim() || undefined,
+        model: form.model,
+        isDefault: !configs.value.length,
+      },
+      editingId.value ?? undefined,
+    )
+    toast.success(editingId.value ? '配置已更新' : '配置已保存')
+    form.apiKey = ''
+    await reloadConfigs()
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    saving.value = false
+  }
+}
+
+async function onRemoveConfig(c: LlmConfig) {
+  if (!window.confirm('确定删除配置「' + c.name + '」？')) return
+  try {
+    await llmConfigApi.remove(c.id)
+    toast.success('已删除')
+    await reloadConfigs()
+  } catch (e) {
+    toast.error(errorText(e))
+  }
+}
+
 const testing = ref(false)
 const testResult = ref<ConnectionTestResult | null>(null)
 const testError = ref('')
@@ -79,7 +151,7 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
         <p class="page-head__sub">使用你自己的 API Key。密钥加密存储，不会上传、不会写入日志。</p>
       </div>
       <div class="page-head__actions">
-        <button class="btn btn--primary"><AppIcon name="plus" :size="14" />新增配置</button>
+        <button class="btn btn--primary" @click="startCreate"><AppIcon name="plus" :size="14" />新增配置</button>
       </div>
     </div>
 
@@ -156,7 +228,9 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
             <button class="btn" :disabled="testing" @click="onTest">
               {{ testing ? '测试中…' : '测试连接' }}
             </button>
-            <button class="btn btn--primary">保存配置</button>
+            <button class="btn btn--primary" :disabled="saving" @click="onSave">
+              {{ saving ? '保存中…' : editingId ? '更新配置' : '保存配置' }}
+            </button>
           </div>
 
           <div v-if="testError" class="test-err">{{ testError }}</div>
@@ -227,7 +301,7 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
           </div>
 
           <div v-else class="models">
-            <div v-for="c in configs" :key="c.id" class="model">
+            <div v-for="c in configs" :key="c.id" class="model" @click="startEdit(c)">
               <div class="model__ico" :class="'model__ico--' + c.scope.toLowerCase()">
                 <AppIcon :name="c.scope === 'EMBED' ? 'spark' : c.scope === 'ASR' ? 'microphone' : 'card'" :size="14" />
               </div>
@@ -240,6 +314,9 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
               <span class="badge" :class="c.isDefault ? 'badge--ok' : 'badge--wait'">
                 {{ c.isDefault ? '默认' : scopeLabel[c.scope] }}
               </span>
+              <button class="model__del" title="删除这套配置" @click.stop="onRemoveConfig(c)">
+                <AppIcon name="x" :size="12" />
+              </button>
             </div>
           </div>
         </section>
@@ -562,6 +639,30 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
     font-size: 11px;
     color: var(--muted);
   }
+
+  &__del {
+    width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    border: none;
+    border-radius: 5px;
+    background: none;
+    color: var(--muted-2);
+    cursor: pointer;
+    opacity: 0;
+    transition: 0.14s;
+    flex: 0 0 22px;
+
+    &:hover {
+      background: var(--red-soft);
+      color: var(--red);
+    }
+  }
+}
+
+.model:hover .model__del {
+  opacity: 1;
 }
 
 .sk {

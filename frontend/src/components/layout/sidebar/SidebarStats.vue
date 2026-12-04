@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import AppIcon from '@/components/base/AppIcon.vue'
+import { statsApi } from '@/api/modules/stats'
 import { scrollToSection } from '@/utils/scroll'
-import { toast } from '@/utils/feedback'
+import { errorText, toast } from '@/utils/feedback'
 
 interface Report {
   icon: string
@@ -25,13 +26,20 @@ const exports: { icon: string; label: string; kind: 'pdf' | 'csv' }[] = [
 
 const active = ref('stat-metrics')
 
-function onReport(r: Report) {
-  if (!r.section) {
-    toast.info('学习时长统计需要后端支持，暂时不可用')
+async function onReport(r: Report) {
+  if (r.section) {
+    active.value = r.section
+    scrollToSection(r.section)
     return
   }
-  active.value = r.section
-  scrollToSection(r.section)
+  // 学习时长没有独立区块，直接取数据用提示呈现
+  try {
+    const d = await statsApi.duration('30d')
+    const hours = (d.totalMinutes / 60).toFixed(1)
+    toast.success('近 30 天累计学习 ' + hours + ' 小时，日均 ' + d.averageMinutesPerDay + ' 分钟')
+  } catch (e) {
+    toast.error(errorText(e))
+  }
 }
 
 function onExport(kind: 'pdf' | 'csv') {

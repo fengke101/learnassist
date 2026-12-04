@@ -1,7 +1,7 @@
 import { http } from '../client'
 import { pick } from '../config'
 import { MOCK_MASTERY, MOCK_OVERVIEW, makeCost, makeTrend } from '../mock/stats'
-import type { OverviewStats, StatsDetail, StatsRange } from '@/types/models'
+import type { OverviewStats, StatsDetail, StatsRange, StudyDuration } from '@/types/models'
 
 const EMPTY_OVERVIEW: OverviewStats = {
   newDocsThisWeek: 0,
@@ -23,6 +23,23 @@ export const statsApi = {
       empty: () => EMPTY_OVERVIEW,
       api: () => http.get<OverviewStats>('/api/stats/overview', { range }),
       delay: 180,
+    })
+  },
+
+  /** 学习时长统计 */
+  duration(range: StatsRange = '30d'): Promise<StudyDuration> {
+    return pick<StudyDuration>({
+      mock: () => ({
+        totalMinutes: 1860,
+        averageMinutesPerDay: 62,
+        byDay: ['一', '二', '三', '四', '五', '六', '日'].map((d, i) => ({
+          day: d,
+          minutes: 40 + ((i * 17) % 50),
+        })),
+      }),
+      empty: () => ({ totalMinutes: 0, averageMinutesPerDay: 0, byDay: [] }),
+      api: () => http.get<StudyDuration>('/api/stats/duration', { range }),
+      delay: 200,
     })
   },
 

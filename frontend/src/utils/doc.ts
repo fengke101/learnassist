@@ -96,8 +96,15 @@ export function formatSize(bytes?: number): string {
 }
 
 /** 引用 → 展示锚点，例如 p.37 / 12:35 */
-export function formatAnchor(anchor: string): string {
-  return anchor
+export function anchorToQuery(anchor: string): Record<string, string> {
+  const a = anchor.trim()
+  const page = a.match(/^p\.?(\d+)$/i)
+  if (page) return { page: page[1]! }
+  const time = a.match(/^(\d+):(\d{1,2})$/)
+  if (time) return { t: String(Number(time[1]) * 60 + Number(time[2])) }
+  const rawPage = a.match(/^(\d+)$/)
+  if (rawPage) return { page: rawPage[1]! }
+  return {}
 }
 
 /** token 行 */

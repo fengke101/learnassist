@@ -1,28 +1,30 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { conversationApi } from '@/api/modules/conversation'
+import { helpEventApi } from '@/api/modules/helpEvent'
 import { useAsync } from '@/composables/useAsync'
 import { useLayoutStore } from '@/stores/layout'
-import { formatUsage, helpLevelText } from '@/utils/doc'
-import type { ChatMessage, Conversation } from '@/types/models'
+import { anchorToQuery, formatUsage, helpLevelText } from '@/utils/doc'
+import { errorText, toast } from '@/utils/feedback'
+import type { ChatMessage, Citation, Conversation, HelpLevel } from '@/types/models'
 
-/** 空对话时的引导问题（纯 UI 文案，不是业务数据） */
+const route = useRoute()
+const router = useRouter()
+const layout = useLayoutStore()
+const draft = ref('')
+
 const SUGGESTIONS = [
   '进程调度和线程调度有什么区别？',
   '红黑树删除为什么分三种情况？',
   '时间片轮转的时间片设多大合适？',
 ]
 
-const layout = useLayoutStore()
-const route = useRoute()
-const draft = ref('')
-
-// 对话页中间的对话区已经承担了 AI 交互，右侧面板在这里是重复的
 onMounted(() => layout.setAiAvailable(false))
 onUnmounted(() => layout.setAiAvailable(true))
 
+/* ---------------- 会话列表 ---------------- */
 const { data: conversations, loading: loadingConversations } = useAsync<Conversation[]>(
   () => conversationApi.list(),
   [],
@@ -32,7 +34,6 @@ const currentId = ref<number | null>(
   typeof route.query.conv === 'string' && route.query.conv ? Number(route.query.conv) : null,
 )
 
-// 侧栏切换会话时同步到这里
 watch(
   () => route.query.conv,
   (v) => {
@@ -41,47 +42,148 @@ watch(
   },
 )
 
-const { data: messages, loading: loadingMessages, error: messagesError, reload: reloadMessages } =
-  useAsync<ChatMessage[]>(
-    () => (currentId.value ? conversationApi.messages(currentId.value) : Promise.resolve([])),
-    [],
-  )
-
-// 会话列表回来之后，默认打开第一个
 watch(conversations, (list) => {
-  if (currentId.value == null && list.length) {
-    currentId.value = list[0].id
-  }
+  if (currentId.value == null && list.length) currentId.value = list[0]!.id
 })
 
-watch(currentId, () => {
-  if (currentId.value != null) void reloadMessages()
-})
-
-const currentConversation = computed(() =>
-  conversations.value.find((c) => c.id === currentId.value) ?? null,
+const currentConversation = computed(
+  () => conversations.value.find((c) => c.id === currentId.value) ?? null,
 )
 
-</script>
+/* ---------------- 消息（带竞态保护） ---------------- */
+const messages = ref<ChatMessage[]>([])
+const loadingMessages = ref(false)
+const messagesError = ref('')
+const localMessages = ref<ChatMessage[]>([])
+let reqSeq = 0
 
+async function loadMessages() {
+  const id = currentId.value
+  if (id == null) {
+    messages.value = []
+    return
+  }
+  const seq = ++reqSeq
+  loadingMessages.value = true
+  messagesError.value = ''
+  try {
+    const res = await conversationApi.messages(id)
+    if (seq !== reqSeq) return
+    messages.value = res
+  } catch (e) {
+    if (seq !== reqSeq) return
+    messagesError.value = errorText(e)
+  } finally {
+    if (seq === reqSeq) loadingMessages.value = false
+  }
+}
+
+watch(
+  currentId,
+  () => {
+    localMessages.value = []
+    void loadMessages()
+  },
+  { immediate: true },
+)
+
+/* ---------------- 发送 ---------------- */
+const helpLevel = ref<HelpLevel>('L2')
+const sending = ref(false)
+const bodyRef = ref<HTMLElement | null>(null)
+
+const displayMessages = computed<ChatMessage[]>(() => [...messages.value, ...localMessages.value])
+const showWelcome = computed(
+  () => !loadingMessages.value && !messagesError.value && displayMessages.value.length === 0,
+)
+
+function scrollToBottom() {
+  void nextTick(() => {
+    const el = bodyRef.value
+    if (el) el.scrollTop = el.scrollHeight
+  })
+}
+
+async function onSend() {
+  const content = draft.value.trim()
+  if (!content || sending.value) return
+  const cid = currentId.value
+  if (cid == null) {
+    toast.info('还没有可用的会话')
+    return
+  }
+
+  localMessages.value.push({
+    id: Date.now(),
+    role: 'USER',
+    content,
+    citations: [],
+    createdAt: new Date().toISOString(),
+  })
+  draft.value = ''
+  sending.value = true
+  scrollToBottom()
+
+  try {
+    const reply = await conversationApi.send(cid, content, helpLevel.value)
+    localMessages.value.push(reply)
+    scrollToBottom()
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    sending.value = false
+  }
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key !== 'Enter' || e.shiftKey) return
+  e.preventDefault()
+  void onSend()
+}
+
+function useSuggestion(q: string) {
+  draft.value = q
+  void onSend()
+}
+
+/* ---------------- 答案反馈 ---------------- */
+const feedbacked = ref<number[]>([])
+
+async function onFeedback(m: ChatMessage, helpful: boolean) {
+  if (feedbacked.value.includes(m.id)) return
+  try {
+    await helpEventApi.feedback({ messageId: m.id, helpful })
+    feedbacked.value.push(m.id)
+    toast.success(helpful ? '已记录：这次是独立想通的' : '已记录：会给你更详细的解释')
+  } catch (e) {
+    toast.error(errorText(e))
+  }
+}
+
+/* ---------------- 证据锚点跳转 ---------------- */
+function openCitation(c: Citation) {
+  const q = anchorToQuery(c.anchor)
+  void router.push({ path: '/docs/' + c.docId, query: q })
+}
+</script>
 <template>
   <div class="chat">
     <div class="chat__head">
       <span class="chat__title">{{ currentConversation?.title ?? '选择或开始一个对话' }}</span>
-      <span v-if="currentConversation?.sourceDoc" class="chip">
+      <span v-if="currentConversation?.sourceDoc" class="chip chip--static">
         <AppIcon name="docs" :size="11" />{{ currentConversation.sourceDoc }}
       </span>
       <div class="chat__mode">
         <span>帮助强度</span>
-        <select class="sel">
-          <option>提示</option>
-          <option>直答</option>
-          <option>引导</option>
+        <select v-model="helpLevel" class="sel">
+          <option value="L1">直接解答</option>
+          <option value="L2">给提示</option>
+          <option value="L3">引导思考</option>
         </select>
       </div>
     </div>
 
-    <div class="chat__body">
+    <div ref="bodyRef" class="chat__body">
       <div class="chat__inner">
         <div v-if="loadingMessages" class="loading-rows">
           <div v-for="i in 3" :key="i" class="sk sk--bubble" />
@@ -89,10 +191,10 @@ const currentConversation = computed(() =>
 
         <div v-else-if="messagesError" class="state">
           <span>{{ messagesError }}</span>
-          <button class="btn btn--sm" @click="reloadMessages()">重试</button>
+          <button class="btn btn--sm" @click="loadMessages()">重试</button>
         </div>
 
-        <div v-else-if="!messages.length" class="welcome">
+        <div v-else-if="showWelcome" class="welcome">
           <div class="welcome__ico"><AppIcon name="chat" :size="24" /></div>
           <div class="welcome__title">
             {{ loadingConversations ? '正在加载…' : '开始一个新对话' }}
@@ -102,52 +204,76 @@ const currentConversation = computed(() =>
             回答会附带原文出处，点击即可跳回去核对。
           </div>
           <div class="welcome__suggest">
-            <button v-for="q in SUGGESTIONS" :key="q" class="sugg">{{ q }}</button>
-          </div>
-        </div>
-
-        <div
-          v-for="m in messages"
-          :key="m.id"
-          class="msg"
-          :class="'msg--' + m.role.toLowerCase()"
-          v-else
-        >
-          <div v-if="m.helpLevel" class="msg__head">
-            <span class="badge" :class="'badge--' + m.helpLevel.toLowerCase()">
-              {{ m.helpLevel }} · {{ helpLevelText(m.helpLevel) }}
-            </span>
-            <span v-if="m.helpReason" class="msg__reason">{{ m.helpReason }}</span>
-          </div>
-
-          <div class="msg__bubble">{{ m.content }}</div>
-
-          <div v-if="m.citations.length" class="msg__chips">
-            <button v-for="c in m.citations" :key="c.chunkId" class="chip">
-              <AppIcon name="docs" :size="11" />
-              {{ c.docTitle }} <em>{{ c.anchor }}</em>
+            <button v-for="q in SUGGESTIONS" :key="q" class="sugg" @click="useSuggestion(q)">
+              {{ q }}
             </button>
           </div>
-
-          <div v-if="m.tokenIn != null" class="msg__meta">{{ formatUsage(m) }}</div>
-
-          <div v-if="m.role === 'ASSISTANT' && m.helpLevel === 'L2'" class="msg__fb">
-            <button class="btn btn--sm">这次我独立想通了 ✓</button>
-            <button class="btn btn--sm">还是没懂，详细讲讲</button>
-          </div>
         </div>
+
+        <template v-else>
+          <div
+            v-for="m in displayMessages"
+            :key="m.id"
+            class="msg"
+            :class="'msg--' + m.role.toLowerCase()"
+          >
+            <div v-if="m.helpLevel" class="msg__head">
+              <span class="badge" :class="'badge--' + m.helpLevel.toLowerCase()">
+                {{ m.helpLevel }} · {{ helpLevelText(m.helpLevel) }}
+              </span>
+              <span v-if="m.helpReason" class="msg__reason">{{ m.helpReason }}</span>
+            </div>
+
+            <div class="msg__bubble">{{ m.content }}</div>
+
+            <div v-if="m.citations.length" class="msg__chips">
+              <button
+                v-for="c in m.citations"
+                :key="c.chunkId"
+                class="chip"
+                @click="openCitation(c)"
+              >
+                <AppIcon name="docs" :size="11" />
+                {{ c.docTitle }} <em>{{ c.anchor }}</em>
+              </button>
+            </div>
+
+            <div v-if="m.tokenIn != null" class="msg__meta">{{ formatUsage(m) }}</div>
+
+            <div v-if="m.role === 'ASSISTANT' && m.helpLevel === 'L2'" class="msg__fb">
+              <template v-if="!feedbacked.includes(m.id)">
+                <button class="btn btn--sm" @click="onFeedback(m, true)">这次我独立想通了 ✓</button>
+                <button class="btn btn--sm" @click="onFeedback(m, false)">还是没懂，详细讲讲</button>
+              </template>
+              <span v-else class="msg__fb-done">已反馈，谢谢</span>
+            </div>
+          </div>
+
+          <div v-if="sending" class="msg msg--assistant">
+            <div class="msg__bubble msg__bubble--typing"><i /><i /><i /></div>
+          </div>
+        </template>
       </div>
     </div>
 
     <div class="chat__foot">
       <div class="chat__inner">
         <div class="composer">
-          <textarea v-model="draft" rows="2" placeholder="继续问点什么…（Enter 发送，Shift+Enter 换行）" />
+          <textarea
+            v-model="draft"
+            rows="2"
+            placeholder="继续问点什么…（Enter 发送，Shift+Enter 换行）"
+            @keydown="onKeydown"
+          />
           <div class="composer__bar">
-            <button class="btn btn--sm btn--ghost"><AppIcon name="attach" :size="12" />附件</button>
-            <button class="btn btn--sm btn--ghost"><AppIcon name="spark" :size="12" />提示</button>
+            <button class="btn btn--sm btn--ghost" @click="toast.info('附件上传待后端支持')">
+              <AppIcon name="attach" :size="12" />附件
+            </button>
+            <button class="btn btn--sm btn--ghost" @click="toast.info('提示功能待后端支持')">
+              <AppIcon name="spark" :size="12" />提示
+            </button>
             <span class="composer__hint">帮助强度会随你的学习状态自动调节</span>
-            <button class="composer__send" :disabled="!draft.trim()">
+            <button class="composer__send" :disabled="!draft.trim() || sending" @click="onSend">
               <AppIcon name="send" :size="14" />
             </button>
           </div>
@@ -478,6 +604,56 @@ const currentConversation = computed(() =>
     &:not(:disabled):hover {
       background: var(--primary-d);
     }
+  }
+}
+
+/* ---- 新增交互元素的样式 ---- */
+.chip--static {
+  cursor: default;
+}
+
+.msg__bubble--typing {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+
+  i {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--muted-2);
+    animation: blink 1.2s infinite;
+
+    &:nth-child(2) {
+      animation-delay: 0.2s;
+    }
+    &:nth-child(3) {
+      animation-delay: 0.4s;
+    }
+  }
+}
+
+.msg__fb {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+  align-items: center;
+}
+
+.msg__fb-done {
+  font-size: 10.5px;
+  color: var(--muted-2);
+}
+
+@keyframes blink {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+  }
+  40% {
+    opacity: 1;
   }
 }
 </style>

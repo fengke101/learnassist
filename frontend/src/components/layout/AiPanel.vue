@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { conversationApi } from '@/api/modules/conversation'
 import { useAsync } from '@/composables/useAsync'
 import { useLayoutStore } from '@/stores/layout'
-import { formatUsage, helpLevelText } from '@/utils/doc'
+import { anchorToQuery, formatUsage, helpLevelText } from '@/utils/doc'
 import { errorText, toast } from '@/utils/feedback'
-import type { ChatMessage, Conversation, HelpLevel } from '@/types/models'
+import type { ChatMessage, Citation, Conversation, HelpLevel } from '@/types/models'
 
+const router = useRouter()
 const layout = useLayoutStore()
 const draft = ref('')
 
@@ -15,37 +17,53 @@ const { data: conversations } = useAsync<Conversation[]>(() => conversationApi.l
 
 const activeConversation = computed<Conversation | null>(() => conversations.value[0] ?? null)
 
-const { data: messages, loading } = useAsync<ChatMessage[]>(
-  () =>
-    activeConversation.value
-      ? conversationApi.messages(activeConversation.value.id)
-      : Promise.resolve([]),
-  [],
-)
+/* 消息只请求一次：由 watch 驱动，不再走 useAsync 的初始加载 */
+const messages = ref<ChatMessage[]>([])
+const loading = ref(true)
+let reqSeq = 0
 
-watch(activeConversation, (c) => {
-  if (c) void conversationApi.messages(c.id).then((m) => (messages.value = m))
-})
+async function loadMessages() {
+  const c = activeConversation.value
+  if (!c) {
+    messages.value = []
+    loading.value = false
+    return
+  }
+  const seq = ++reqSeq
+  loading.value = true
+  try {
+    const res = await conversationApi.messages(c.id)
+    if (seq !== reqSeq) return
+    messages.value = res
+  } catch {
+    if (seq === reqSeq) messages.value = []
+  } finally {
+    if (seq === reqSeq) loading.value = false
+  }
+}
 
-/* 帮助强度 */
+watch(activeConversation, () => void loadMessages(), { immediate: true })
+
+/* ---------------- 帮助强度 ---------------- */
 const HELP_LEVELS: { key: HelpLevel; label: string }[] = [
   { key: 'L1', label: '直接解答' },
   { key: 'L2', label: '给提示' },
   { key: 'L3', label: '引导思考' },
 ]
-const helpLevel = ref<HelpLevel>('L2')
+const helpLevel = ref<HelpLevel>((localStorage.getItem('la-help-level') as HelpLevel) || 'L2')
 
-/* 发送 */
+function pickHelp(level: HelpLevel) {
+  helpLevel.value = level
+  localStorage.setItem('la-help-level', level)
+}
+
+/* ---------------- 发送 ---------------- */
 const sending = ref(false)
 const localMessages = ref<ChatMessage[]>([])
 const bodyRef = ref<HTMLElement | null>(null)
 
-const displayMessages = computed<ChatMessage[]>(() => [
-  ...messages.value,
-  ...localMessages.value,
-])
+const displayMessages = computed<ChatMessage[]>(() => [...messages.value, ...localMessages.value])
 
-/** 新消息进来后滚到底部，否则用户看不到刚发出的内容 */
 function scrollToBottom() {
   void nextTick(() => {
     const el = bodyRef.value
@@ -76,12 +94,9 @@ async function onSend() {
   draft.value = ''
   sending.value = true
 
-  scrollToBottom()
-
   try {
     const reply = await conversationApi.send(conversationId, content, helpLevel.value)
     localMessages.value.push(reply)
-    scrollToBottom()
   } catch (e) {
     toast.error(errorText(e))
   } finally {
@@ -89,14 +104,18 @@ async function onSend() {
   }
 }
 
-/** Enter 发送，Shift+Enter 换行 */
 function onKeydown(e: KeyboardEvent) {
   if (e.key !== 'Enter' || e.shiftKey) return
   e.preventDefault()
   void onSend()
 }
-</script>
 
+/* ---------------- 证据锚点跳转 ---------------- */
+function openCitation(c: Citation) {
+  const q = anchorToQuery(c.anchor)
+  void router.push({ path: '/docs/' + c.docId, query: q })
+}
+</script>
 <template>
   <aside class="ai">
     <div class="ai__head">
@@ -131,7 +150,7 @@ function onKeydown(e: KeyboardEvent) {
           </div>
           <div class="msg__bubble">{{ m.content }}</div>
           <div v-if="m.citations.length" class="msg__chips">
-            <button v-for="c in m.citations" :key="c.chunkId" class="chip">
+            <button v-for="c in m.citations" :key="c.chunkId" class="chip" @click="openCitation(c)">
               <AppIcon name="docs" :size="11" />
               {{ c.docTitle }} <em>{{ c.anchor }}</em>
             </button>
@@ -162,7 +181,7 @@ function onKeydown(e: KeyboardEvent) {
         <div class="composer__bar">
           <div class="mode">
             <AppIcon name="spark" :size="11" />
-            <select v-model="helpLevel" class="mode__sel">
+            <select v-model="helpLevel" class="mode__sel" @change="pickHelp(helpLevel)">
               <option v-for="l in HELP_LEVELS" :key="l.key" :value="l.key">{{ l.label }}</option>
             </select>
           </div>
@@ -494,6 +513,56 @@ function onKeydown(e: KeyboardEvent) {
     font-size: 11px;
     cursor: pointer;
     padding-right: 2px;
+  }
+}
+
+.mode__sel {
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  padding-right: 2px;
+}
+
+.chip {
+  &:hover {
+    background: var(--primary-soft2);
+  }
+}
+
+.msg__bubble--typing {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+
+  i {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--muted-2);
+    animation: blink 1.2s infinite;
+
+    &:nth-child(2) {
+      animation-delay: 0.2s;
+    }
+    &:nth-child(3) {
+      animation-delay: 0.4s;
+    }
+  }
+}
+
+@keyframes blink {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+  }
+  40% {
+    opacity: 1;
   }
 }
 </style>

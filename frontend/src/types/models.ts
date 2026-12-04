@@ -176,6 +176,41 @@ export interface AuthResult {
   user: AuthUser
 }
 
+/* ==================== 答案反馈 / 数据导出 ==================== */
+
+export interface MessageFeedbackPayload {
+  messageId: number
+  /** true = 这次我独立想通了；false = 还是没懂 */
+  helpful: boolean
+  /** 选填备注 */
+  note?: string
+}
+
+export interface ExportResult {
+  /** 下载地址；后端就绪前为空 */
+  downloadUrl?: string
+  /** 本次要打包的数据量描述 */
+  summary: string
+}
+
+export interface StudyDuration {
+  totalMinutes: number
+  averageMinutesPerDay: number
+  byDay: { day: string; minutes: number }[]
+}
+
+/** 新增/编辑模型配置的提交体 */
+export interface LlmConfigInput {
+  name: string
+  scope: LlmScope
+  baseUrl: string
+  /** 编辑时留空表示不改 */
+  apiKey?: string
+  model: string
+  dim?: number
+  isDefault?: boolean
+}
+
 /* ==================== 反馈 ==================== */
 
 export type FeedbackType = 'bug' | 'suggestion' | 'other'
