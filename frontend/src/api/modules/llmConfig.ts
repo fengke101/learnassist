@@ -32,16 +32,24 @@ export const llmConfigApi = {
   /** 新建或更新一套配置。id 为空表示新建 */
   save(payload: LlmConfigInput, id?: number): Promise<LlmConfig> {
     return pick<LlmConfig>({
-      mock: () => ({
-        id: id ?? Date.now(),
-        name: payload.name,
-        scope: payload.scope,
-        baseUrl: payload.baseUrl,
-        apiKeyMasked: payload.apiKey ? 'sk-****' + payload.apiKey.slice(-4) : 'sk-****9f2a',
-        model: payload.model,
-        dim: payload.dim,
-        isDefault: payload.isDefault ?? false,
-      }),
+      mock: () => {
+        const item: LlmConfig = {
+          id: id ?? Date.now(),
+          name: payload.name,
+          scope: payload.scope,
+          baseUrl: payload.baseUrl,
+          apiKeyMasked: payload.apiKey
+            ? 'sk-****' + payload.apiKey.slice(-4)
+            : 'sk-****9f2a',
+          model: payload.model,
+          dim: payload.dim,
+          isDefault: payload.isDefault ?? false,
+        }
+        const idx = id ? MOCK_LLM_CONFIGS.findIndex((x) => x.id === id) : -1
+        if (idx >= 0) MOCK_LLM_CONFIGS[idx] = item
+        else MOCK_LLM_CONFIGS.push(item)
+        return item
+      },
       empty: () => {
         throw new Error('后端尚未就绪，无法保存配置')
       },
@@ -56,7 +64,11 @@ export const llmConfigApi = {
   /** 删除一套配置 */
   remove(id: number): Promise<void> {
     return pick({
-      mock: () => undefined,
+      mock: () => {
+        const idx = MOCK_LLM_CONFIGS.findIndex((x) => x.id === id)
+        if (idx >= 0) MOCK_LLM_CONFIGS.splice(idx, 1)
+        return undefined
+      },
       empty: () => {
         throw new Error('后端尚未就绪，无法删除配置')
       },

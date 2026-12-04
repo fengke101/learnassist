@@ -170,6 +170,17 @@ const joinedAt = computed(() => {
       </div>
     </div>
 
+    <!-- 未登录兜底 -->
+    <section v-if="!auth.isLoggedIn" class="card">
+      <div class="empty empty--lg">
+        <div class="empty__ico"><AppIcon name="card" :size="24" /></div>
+        <div class="empty__title">还没有登录</div>
+        <div class="empty__desc">登录后可以管理账号资料、修改密码与导出数据。</div>
+        <RouterLink to="/login" class="btn btn--primary">去登录</RouterLink>
+      </div>
+    </section>
+
+    <template v-else>
     <!-- 头部卡片 -->
     <section class="card hero">
       <div class="hero__avatar">{{ auth.initials }}</div>
@@ -308,6 +319,7 @@ const joinedAt = computed(() => {
         </div>
       </div>
     </section>
+    </template>
   </div>
 </template>
 
@@ -537,6 +549,20 @@ const joinedAt = computed(() => {
 .datarows {
   display: flex;
   flex-direction: column;
+}
+
+.empty--lg {
+  padding: 60px 24px;
+
+  .empty__title {
+    font-size: 14.5px;
+  }
+
+  .empty__desc {
+    max-width: 380px;
+    line-height: 1.85;
+    margin-bottom: 6px;
+  }
 }
 
 .datarow {

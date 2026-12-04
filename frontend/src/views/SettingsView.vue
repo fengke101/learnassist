@@ -1,10 +1,16 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { llmConfigApi } from '@/api/modules/llmConfig'
 import { useAsync } from '@/composables/useAsync'
+import { useLayoutStore } from '@/stores/layout'
 import { errorText, toast } from '@/utils/feedback'
 import type { ConnectionTestResult, LlmConfig, LlmScope, ProviderPreset } from '@/types/models'
+
+const layout = useLayoutStore()
+// 设置页是表单为主，右侧 AI 面板会挤压双列表单，直接收起
+onMounted(() => layout.setAiAvailable(false))
+onUnmounted(() => layout.setAiAvailable(true))
 
 const { data: presets, loading: loadingPresets } = useAsync<ProviderPreset[]>(
   () => llmConfigApi.presets(),
@@ -426,7 +432,7 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
 
 .cols {
   display: grid;
-  grid-template-columns: 1.1fr 1fr;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -434,6 +440,7 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
 .col-right {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
 .form {
