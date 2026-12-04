@@ -110,8 +110,8 @@ function openReview(r: ReviewItem) {
 
 onMounted(async () => {
   try {
-    await healthApi.check()
-    backendOk.value = true
+    const info = await healthApi.check()
+    backendOk.value = info.status === 'UP'
   } catch {
     backendOk.value = false
   }
