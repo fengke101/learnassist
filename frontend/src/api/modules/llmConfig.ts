@@ -6,6 +6,7 @@ import type {
   LlmConfig,
   LlmConfigInput,
   ProviderPreset,
+  RemoteModel,
 } from '@/types/models'
 
 export const llmConfigApi = {
@@ -29,6 +30,61 @@ export const llmConfigApi = {
     })
   },
 
+  /**
+   * 拉取厂商可用模型列表。
+   * 由后端代为请求 {baseUrl}/models，避免浏览器跨域和 Key 暴露。
+   */
+  listModels(payload: { baseUrl: string; apiKey: string }): Promise<RemoteModel[]> {
+    return pick<RemoteModel[]>({
+      mock: () => {
+        const preset = MOCK_PROVIDER_PRESETS.find((p) =>
+          payload.baseUrl.includes(p.baseUrl.replace('https://', '').split('/')[0] ?? ''),
+        )
+        if (!preset) {
+          return [
+            { id: 'custom-model-a', ownedBy: 'custom' },
+            { id: 'custom-model-b', ownedBy: 'custom' },
+          ]
+        }
+        const ids = [...preset.chatModels, ...preset.embedModels]
+        return ids.map((id) => ({ id, ownedBy: preset.name }))
+      },
+      empty: () => {
+        throw new Error('后端尚未就绪，无法获取模型列表')
+      },
+      api: () => http.post<RemoteModel[]>('/api/llm-configs/models', payload),
+      delay: 900,
+    })
+  },
+
+  /** 用还没保存的表单内容测试连接 */
+  testDraft(payload: {
+    baseUrl: string
+    apiKey: string
+    model: string
+  }): Promise<ConnectionTestResult> {
+    return pick<ConnectionTestResult>({
+      mock: () => {
+        if (!payload.baseUrl) throw new Error('请先填写 Base URL')
+        if (!payload.apiKey) throw new Error('请先填写 API Key')
+        return {
+          ok: true,
+          latencyMs: 386,
+          models: [payload.model || 'unknown'],
+          tokenIn: 12,
+          tokenOut: 8,
+          costEstimate: 0.0001,
+          capabilities: { stream: true, jsonMode: true, systemRole: true, toolCall: false },
+        }
+      },
+      empty: () => {
+        throw new Error('后端尚未就绪，无法测试连接')
+      },
+      api: () => http.post<ConnectionTestResult>('/api/llm-configs/test-draft', payload),
+      delay: 800,
+    })
+  },
+
   /** 新建或更新一套配置。id 为空表示新建 */
   save(payload: LlmConfigInput, id?: number): Promise<LlmConfig> {
     return pick<LlmConfig>({
@@ -44,6 +100,7 @@ export const llmConfigApi = {
           model: payload.model,
           dim: payload.dim,
           isDefault: payload.isDefault ?? false,
+          extraParams: payload.extraParams,
         }
         const idx = id ? MOCK_LLM_CONFIGS.findIndex((x) => x.id === id) : -1
         if (idx >= 0) MOCK_LLM_CONFIGS[idx] = item

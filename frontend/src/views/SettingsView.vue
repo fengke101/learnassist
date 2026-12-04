@@ -5,7 +5,14 @@ import { llmConfigApi } from '@/api/modules/llmConfig'
 import { useAsync } from '@/composables/useAsync'
 import { useLayoutStore } from '@/stores/layout'
 import { errorText, toast } from '@/utils/feedback'
-import type { ConnectionTestResult, LlmConfig, LlmScope, ProviderPreset } from '@/types/models'
+import type {
+  ConnectionTestResult,
+  LlmConfig,
+  LlmParam,
+  LlmScope,
+  ProviderPreset,
+  RemoteModel,
+} from '@/types/models'
 
 const layout = useLayoutStore()
 // 设置页是表单为主，右侧 AI 面板会挤压双列表单，直接收起
@@ -59,9 +66,19 @@ const saving = ref(false)
 
 function startCreate() {
   editingId.value = null
-  form.name = ''
   form.apiKey = ''
+  params.value = []
+  remoteModels.value = []
+  testResult.value = null
+  testError.value = ''
+  manualModel.value = false
+
+  // 主动按当前选中的厂商预填，避免用户面对空白表单
   picked.value = 'deepseek'
+  const p = presets.value.find((x) => x.key === 'deepseek')
+  form.name = p?.name ?? ''
+  form.baseUrl = p?.baseUrl ?? ''
+  form.model = form.scope === 'EMBED' ? (p?.embedModels[0] ?? '') : (p?.chatModels[0] ?? '')
 }
 
 function startEdit(c: LlmConfig) {
@@ -71,6 +88,10 @@ function startEdit(c: LlmConfig) {
   form.baseUrl = c.baseUrl
   form.model = c.model
   form.apiKey = ''
+  params.value = Object.entries(c.extraParams ?? {}).map(([key, value]) => ({
+    key,
+    value: String(value),
+  }))
 }
 
 async function onSave() {
@@ -100,6 +121,7 @@ async function onSave() {
         apiKey: form.apiKey.trim() || undefined,
         model: form.model,
         isDefault: !configs.value.length,
+        extraParams: buildExtraParams(),
       },
       editingId.value ?? undefined,
     )
@@ -124,26 +146,115 @@ async function onRemoveConfig(c: LlmConfig) {
   }
 }
 
+/** 下拉可选项：优先用接口拉回来的，没有就用预设里的 */
+const selectableModels = computed<string[]>(() => {
+  if (remoteModels.value.length) return remoteModels.value.map((m) => m.id)
+  return modelOptions.value
+})
+
 const testing = ref(false)
 const testResult = ref<ConnectionTestResult | null>(null)
 const testError = ref('')
 
+/** 直接测当前表单，不必先保存 */
 async function onTest() {
-  const target = configs.value.find((c) => c.isDefault) ?? configs.value[0]
-  if (!target) {
-    testError.value = '还没有可测试的配置，先保存一个'
+  if (!form.baseUrl.trim() || !form.apiKey.trim()) {
+    testError.value = '先填 Base URL 和 API Key 才能测试'
     return
   }
   testing.value = true
   testError.value = ''
   try {
-    testResult.value = await llmConfigApi.test(target.id)
+    testResult.value = await llmConfigApi.testDraft({
+      baseUrl: form.baseUrl.trim(),
+      apiKey: form.apiKey.trim(),
+      model: form.model,
+    })
   } catch (e) {
-    testError.value = e instanceof Error ? e.message : '连接失败'
+    testError.value = errorText(e)
     testResult.value = null
   } finally {
     testing.value = false
   }
+}
+
+/* ---------------- 获取模型列表 ---------------- */
+const remoteModels = ref<RemoteModel[]>([])
+const fetchingModels = ref(false)
+const manualModel = ref(false)
+
+async function onFetchModels() {
+  if (!form.baseUrl.trim()) {
+    toast.info('先填写 Base URL')
+    return
+  }
+  if (!form.apiKey.trim() && editingId.value == null) {
+    toast.info('先填写 API Key')
+    return
+  }
+  fetchingModels.value = true
+  try {
+    const list = await llmConfigApi.listModels({
+      baseUrl: form.baseUrl.trim(),
+      apiKey: form.apiKey.trim(),
+    })
+    remoteModels.value = list
+    if (!list.length) {
+      toast.info('该地址没有返回可用模型')
+      return
+    }
+    manualModel.value = false
+    if (!form.model || !list.some((m) => m.id === form.model)) {
+      form.model = list[0]!.id
+    }
+    toast.success('已获取 ' + list.length + ' 个模型')
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    fetchingModels.value = false
+  }
+}
+
+/* ---------------- 自定义请求参数 ---------------- */
+const params = ref<LlmParam[]>([])
+
+const PARAM_PRESETS: LlmParam[] = [
+  { key: 'top_p', value: '0.9' },
+  { key: 'frequency_penalty', value: '0' },
+  { key: 'presence_penalty', value: '0' },
+  { key: 'seed', value: '42' },
+  { key: 'response_format', value: '{"type":"json_object"}' },
+]
+
+function addParam() {
+  params.value.push({ key: '', value: '' })
+}
+
+function addPreset(p: LlmParam) {
+  if (params.value.some((x) => x.key === p.key)) {
+    toast.info('已经有 ' + p.key + ' 了')
+    return
+  }
+  params.value.push({ ...p })
+}
+
+function removeParam(i: number) {
+  params.value.splice(i, 1)
+}
+
+/** 字符串按内容推断成数字 / 布尔，JSON 保持字符串 */
+function buildExtraParams(): Record<string, string | number | boolean> {
+  const out: Record<string, string | number | boolean> = {}
+  for (const p of params.value) {
+    const k = p.key.trim()
+    if (!k) continue
+    const v = p.value.trim()
+    if (v === 'true') out[k] = true
+    else if (v === 'false') out[k] = false
+    else if (v !== '' && !Number.isNaN(Number(v))) out[k] = Number(v)
+    else out[k] = v
+  }
+  return out
 }
 
 const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', ASR: '语音' }
@@ -222,17 +333,61 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
             <small class="hint">密钥使用 AES-256-GCM 加密存储，仅在调用时于内存解密</small>
           </label>
 
-          <label class="field">
+          <div class="field">
             <span>模型</span>
-            <select v-model="form.model" class="input">
-              <option v-if="!modelOptions.length" value="">先选择厂商</option>
-              <option v-for="m in modelOptions" :key="m" :value="m">{{ m }}</option>
-            </select>
-          </label>
+            <div class="model-row">
+              <input
+                v-if="manualModel"
+                v-model="form.model"
+                class="input input--mono"
+                placeholder="手动输入模型名"
+              />
+              <select v-else v-model="form.model" class="input">
+                <option v-if="!selectableModels.length" value="">请先点右侧「获取模型」</option>
+                <option v-for="m in selectableModels" :key="m" :value="m">{{ m }}</option>
+              </select>
+
+              <button class="btn btn--sm" :disabled="fetchingModels" @click="onFetchModels">
+                {{ fetchingModels ? '获取中…' : '获取模型' }}
+              </button>
+              <button class="btn btn--sm btn--ghost" @click="manualModel = !manualModel">
+                {{ manualModel ? '从列表选' : '手动输入' }}
+              </button>
+            </div>
+            <small class="hint">
+              {{ remoteModels.length ? '已拉取 ' + remoteModels.length + ' 个可用模型' : '填好 Base URL 与 Key 后可一键拉取模型列表' }}
+            </small>
+          </div>
+
+          <div class="field">
+            <div class="params-head">
+              <span>自定义请求参数</span>
+              <button class="link-btn" @click="addParam">+ 添加一行</button>
+            </div>
+
+            <div v-if="!params.length" class="params-empty">
+              没有额外参数。常见的有 top_p、frequency_penalty、response_format。
+            </div>
+
+            <div v-for="(p, i) in params" :key="i" class="param-row">
+              <input v-model="p.key" class="input input--mono" placeholder="参数名" />
+              <input v-model="p.value" class="input input--mono" placeholder="值" />
+              <button class="param-del" title="删除" @click="removeParam(i)">×</button>
+            </div>
+
+            <div class="params-presets">
+              <button v-for="p in PARAM_PRESETS" :key="p.key" class="preset" @click="addPreset(p)">
+                {{ p.key }}
+              </button>
+            </div>
+            <small class="hint">
+              数字与 true/false 会自动转成对应类型，其余按字符串原样透传
+            </small>
+          </div>
 
           <div class="form__actions">
             <button class="btn" :disabled="testing" @click="onTest">
-              {{ testing ? '测试中…' : '测试连接' }}
+              {{ testing ? '测试中…' : '测试当前配置' }}
             </button>
             <button class="btn btn--primary" :disabled="saving" @click="onSave">
               {{ saving ? '保存中…' : editingId ? '更新配置' : '保存配置' }}
@@ -688,6 +843,115 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
   }
   100% {
     background-position: -200% 0;
+  }
+}
+
+/* ---- 模型选择与自定义参数 ---- */
+.model-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+
+  .input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .btn {
+    flex: 0 0 auto;
+  }
+}
+
+.params-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+
+  > span {
+    flex: 1;
+    font-size: 11.5px;
+    color: var(--text-2);
+  }
+}
+
+.link-btn {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--primary);
+  font-size: 11.5px;
+  font-family: inherit;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.params-empty {
+  padding: 8px 10px;
+  border: 1px dashed var(--line-2);
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--muted-2);
+  line-height: 1.6;
+}
+
+.param-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+
+  .input {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.param-del {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line-2);
+  border-radius: 5px;
+  background: var(--card);
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--red-soft);
+    border-color: var(--red-soft);
+    color: var(--red);
+  }
+}
+
+.params-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 6px 0 4px;
+}
+
+.preset {
+  padding: 2px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 20px;
+  background: var(--card);
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-family: ui-monospace, Consolas, monospace;
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+    background: var(--primary-soft);
   }
 }
 </style>

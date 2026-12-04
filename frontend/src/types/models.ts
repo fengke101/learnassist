@@ -199,6 +199,21 @@ export interface StudyDuration {
   byDay: { day: string; minutes: number }[]
 }
 
+/** 从厂商接口拉回来的模型 */
+export interface RemoteModel {
+  id: string
+  ownedBy?: string
+  /** 上下文长度，部分厂商会返回 */
+  contextLength?: number
+}
+
+/** 自定义请求参数，会原样透传给模型调用 */
+export interface LlmParam {
+  key: string
+  /** 统一用字符串存，提交时再转成数字 / 布尔 */
+  value: string
+}
+
 /** 新增/编辑模型配置的提交体 */
 export interface LlmConfigInput {
   name: string
@@ -209,6 +224,8 @@ export interface LlmConfigInput {
   model: string
   dim?: number
   isDefault?: boolean
+  /** 自定义请求参数，如 top_p、frequency_penalty、response_format */
+  extraParams?: Record<string, string | number | boolean>
 }
 
 /* ==================== 反馈 ==================== */
@@ -266,6 +283,8 @@ export interface LlmConfig {
   model: string
   dim?: number
   isDefault: boolean
+  /** 自定义请求参数 */
+  extraParams?: Record<string, string | number | boolean>
 }
 
 export interface ProviderPreset {
