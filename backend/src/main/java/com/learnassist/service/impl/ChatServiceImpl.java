@@ -1,0 +1,371 @@
+package com.learnassist.service.impl;
+
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
+import com.learnassist.common.exception.BizException;
+import com.learnassist.common.exception.ErrorCode;
+import com.learnassist.mapper.ConversationMapper;
+import com.learnassist.mapper.DocumentMapper;
+import com.learnassist.mapper.HelpEventMapper;
+import com.learnassist.mapper.LlmEndpointMapper;
+import com.learnassist.mapper.LlmEndpointModelMapper;
+import com.learnassist.mapper.LlmModelMapper;
+import com.learnassist.mapper.LlmProviderMapper;
+import com.learnassist.mapper.MessageCitationMapper;
+import com.learnassist.mapper.MessageMapper;
+import com.learnassist.model.entity.Conversation;
+import com.learnassist.model.entity.Document;
+import com.learnassist.model.entity.HelpEvent;
+import com.learnassist.model.entity.LlmEndpoint;
+import com.learnassist.model.entity.LlmEndpointModel;
+import com.learnassist.model.entity.LlmModel;
+import com.learnassist.model.entity.LlmProvider;
+import com.learnassist.model.entity.Message;
+import com.learnassist.model.entity.MessageCitation;
+import com.learnassist.model.vo.ChatMessageVO;
+import com.learnassist.model.vo.CitationVO;
+import com.learnassist.model.vo.ConversationVO;
+import com.learnassist.service.ChatService;
+import com.learnassist.support.ai.AiPipeline;
+import com.learnassist.support.ai.PipelineContext;
+import com.learnassist.support.ai.PipelineResult;
+import com.learnassist.support.ai.cite.Citation;
+import com.learnassist.support.llm.EndpointResolver;
+import com.learnassist.support.llm.ResolvedEndpoint;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Consumer;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversation>
+        implements ChatService {
+
+    private static final int HISTORY_WINDOW = 10;
+    private static final int TITLE_MAX = 20;
+
+    private final MessageMapper messageMapper;
+    private final MessageCitationMapper citationMapper;
+    private final HelpEventMapper helpEventMapper;
+    private final DocumentMapper documentMapper;
+    private final LlmEndpointMapper endpointMapper;
+    private final LlmEndpointModelMapper endpointModelMapper;
+    private final LlmProviderMapper providerMapper;
+    private final LlmModelMapper modelMapper;
+    private final EndpointResolver endpointResolver;
+    private final AiPipeline pipeline;
+
+    /* ==================== 会话 ==================== */
+
+    @Override
+    public List<ConversationVO> listConversations(Long userId) {
+        List<Conversation> list = list(Wrappers.<Conversation>lambdaQuery()
+                .eq(Conversation::getUserId, userId)
+                .orderByDesc(Conversation::getUpdatedAt));
+
+        List<Long> docIds = list.stream().map(Conversation::getSourceDocumentId)
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        var docTitles = docIds.isEmpty() ? java.util.Map.<Long, String>of()
+                : documentMapper.selectBatchIds(docIds).stream()
+                .collect(java.util.stream.Collectors.toMap(Document::getId, Document::getTitle));
+
+        return list.stream().map(c -> toVO(c, docTitles.get(c.getSourceDocumentId()))).toList();
+    }
+
+    @Override
+    public ConversationVO createConversation(String title, Long userId) {
+        Conversation c = new Conversation();
+        c.setUserId(userId);
+        c.setTitle(title == null || title.isBlank() ? "新对话" : title.trim());
+        c.setMessageCount(0);
+        c.setCreatedAt(OffsetDateTime.now());
+        c.setUpdatedAt(OffsetDateTime.now());
+        save(c);
+        return toVO(c, null);
+    }
+
+    @Override
+    public List<ChatMessageVO> listMessages(Long conversationId, Long userId) {
+        getOwned(conversationId, userId);
+        List<Message> messages = messageMapper.selectList(Wrappers.<Message>lambdaQuery()
+                .eq(Message::getConversationId, conversationId)
+                .orderByAsc(Message::getId));
+
+        if (messages.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> ids = messages.stream().map(Message::getId).toList();
+        var citations = citationMapper.selectList(Wrappers.<MessageCitation>lambdaQuery()
+                .in(MessageCitation::getMessageId, ids));
+
+        // 引用 VO 需要文档标题，批量取一次
+        List<Long> chunkIds = citations.stream().map(MessageCitation::getChunkId)
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        var chunkTitles = chunkIds.isEmpty() ? java.util.Map.<Long, String>of()
+                : loadChunkDocTitles(chunkIds);
+
+        var byMessage = citations.stream().collect(java.util.stream.Collectors.groupingBy(
+                MessageCitation::getMessageId));
+
+        return messages.stream().map(m -> {
+            ChatMessageVO vo = toVO(m);
+            var list = byMessage.getOrDefault(m.getId(), List.of());
+            vo.setCitations(list.stream().map(c -> {
+                CitationVO cv = new CitationVO();
+                cv.setChunkId(c.getChunkId());
+                cv.setDocTitle(chunkTitles.getOrDefault(c.getChunkId(), "资料"));
+                cv.setAnchor(c.getAnchorText());
+                return cv;
+            }).toList());
+            return vo;
+        }).toList();
+    }
+
+    /* ==================== 发消息 ==================== */
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ChatMessageVO send(Long conversationId, String content, String helpLevel, Long userId) {
+        return doSend(conversationId, content, helpLevel, userId, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ChatMessageVO sendStream(Long conversationId, String content, String helpLevel,
+                                    Long userId, Consumer<String> onDelta) {
+        return doSend(conversationId, content, helpLevel, userId, onDelta);
+    }
+
+    private ChatMessageVO doSend(Long conversationId, String content, String helpLevel,
+                                 Long userId, Consumer<String> onDelta) {
+        Conversation conv = getOwned(conversationId, userId);
+
+        // ① 先落用户消息，即使后续调用失败，提问也不会丢
+        Message userMsg = new Message();
+        userMsg.setConversationId(conversationId);
+        userMsg.setRole("USER");
+        userMsg.setContent(content);
+        userMsg.setCreatedAt(OffsetDateTime.now());
+        messageMapper.insert(userMsg);
+
+        // ② 组装上下文。必须排除刚存进去的这条，否则 FIRST_ASK 规则永远不命中
+        PipelineContext ctx = buildContext(conv, content, userId, userMsg.getId());
+        ctx.setConversationId(conversationId);
+
+        // ③ 跑管线
+        PipelineResult result;
+        try {
+            result = pipeline.run(ctx, onDelta);
+        } catch (BizException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            log.error("管线执行失败 conversation#{}", conversationId, e);
+            throw new BizException(ErrorCode.UPSTREAM_TIMEOUT, "回答生成失败：" + e.getMessage());
+        }
+
+        // ④ 落助手消息
+        Message aiMsg = new Message();
+        aiMsg.setConversationId(conversationId);
+        aiMsg.setRole("ASSISTANT");
+        aiMsg.setContent(result.answer());
+        aiMsg.setHelpLevel(result.decision().getLevel());
+        aiMsg.setHelpReason(result.decision().getReason());
+        aiMsg.setEndpointId(ctx.getEndpoint().id());
+        aiMsg.setModelKey(ctx.getEndpoint().modelKey());
+        aiMsg.setTokenIn(result.promptTokens());
+        aiMsg.setTokenOut(result.completionTokens());
+        aiMsg.setLatencyMs(result.latencyMs());
+        aiMsg.setTraceId(UUID.randomUUID().toString());
+        aiMsg.setCreatedAt(OffsetDateTime.now());
+        messageMapper.insert(aiMsg);
+
+        // ⑤ 引用
+        int seq = 0;
+        for (Citation c : result.citations()) {
+            MessageCitation mc = new MessageCitation();
+            mc.setMessageId(aiMsg.getId());
+            mc.setChunkId(c.getChunkId());
+            mc.setSeq(seq++);
+            mc.setAnchorText(c.getAnchorText());
+            citationMapper.insert(mc);
+        }
+
+        // ⑥ 干预事件——这是产品的核心数据资产
+        HelpEvent event = new HelpEvent();
+        event.setUserId(userId);
+        event.setMessageId(aiMsg.getId());
+        event.setLevel(result.decision().getLevel());
+        event.setRuleHit(result.decision().getRuleHit());
+        event.setReason(result.decision().getReason());
+        event.setModelScore(result.decision().getModelScore() == null
+                ? null : BigDecimal.valueOf(result.decision().getModelScore()));
+        event.setCreatedAt(OffsetDateTime.now());
+        helpEventMapper.insert(event);
+
+        // ⑦ 会话计数与标题
+        Conversation patch = new Conversation();
+        patch.setId(conversationId);
+        patch.setUpdatedAt(OffsetDateTime.now());
+        patch.setMessageCount(conv.getMessageCount() == null ? 2 : conv.getMessageCount() + 2);
+        if ("新对话".equals(conv.getTitle())) {
+            patch.setTitle(content.length() > TITLE_MAX ? content.substring(0, TITLE_MAX) : content);
+        }
+        updateById(patch);
+
+        ChatMessageVO vo = toVO(aiMsg);
+        vo.setCitations(result.citations().stream().map(c -> {
+            CitationVO cv = new CitationVO();
+            cv.setChunkId(c.getChunkId());
+            cv.setDocId(c.getDocumentId());
+            cv.setDocTitle(c.getDocTitle());
+            cv.setAnchor(c.getAnchorText());
+            return cv;
+        }).toList());
+        return vo;
+    }
+
+    /* ==================== 内部 ==================== */
+
+    private PipelineContext buildContext(Conversation conv, String content,
+                                         Long userId, Long currentMessageId) {
+        PipelineContext ctx = new PipelineContext();
+        ctx.setUserId(userId);
+        ctx.setQuestion(content);
+
+        // 历史：最近 N 条，正序。lt 条件排除当前这条提问
+        List<Message> recent = messageMapper.selectList(Wrappers.<Message>lambdaQuery()
+                .eq(Message::getConversationId, conv.getId())
+                .lt(currentMessageId != null, Message::getId, currentMessageId)
+                .orderByDesc(Message::getId)
+                .last("limit " + HISTORY_WINDOW));
+        ctx.setHistory(recent.stream()
+                .sorted(java.util.Comparator.comparing(Message::getId))
+                .map(m -> new PipelineContext.HistoryTurn(m.getRole(), m.getContent()))
+                .toList());
+
+        ctx.setEndpoint(resolveChatEndpoint(userId));
+        return ctx;
+    }
+
+    /** 取用户默认的 CHAT 端点并解析成可直接调用的对象 */
+    private ResolvedEndpoint resolveChatEndpoint(Long userId) {
+        List<LlmEndpoint> endpoints = endpointMapper.selectList(Wrappers.<LlmEndpoint>lambdaQuery()
+                .eq(LlmEndpoint::getUserId, userId)
+                .eq(LlmEndpoint::getScope, "CHAT")
+                .eq(LlmEndpoint::getStatus, "ACTIVE")
+                .orderByDesc(LlmEndpoint::getIsDefault)
+                .orderByAsc(LlmEndpoint::getId));
+
+        if (endpoints.isEmpty()) {
+            throw new BizException(ErrorCode.LLM_NOT_CONFIGURED,
+                    "还没有可用的对话模型，请先到设置页添加一套配置");
+        }
+
+        for (LlmEndpoint ep : endpoints) {
+            LlmEndpointModel binding = endpointModelMapper.selectOne(
+                    Wrappers.<LlmEndpointModel>lambdaQuery()
+                            .eq(LlmEndpointModel::getEndpointId, ep.getId())
+                            .last("limit 1"));
+            if (binding == null || binding.getModelKey() == null) {
+                continue;
+            }
+            LlmProvider provider = providerMapper.selectById(ep.getProviderId());
+            LlmModel model = binding.getModelId() == null
+                    ? null : modelMapper.selectById(binding.getModelId());
+            try {
+                return endpointResolver.resolve(ep, binding, provider, model, List.of());
+            } catch (RuntimeException e) {
+                log.warn("端点 #{} 解析失败，尝试下一个：{}", ep.getId(), e.getMessage());
+            }
+        }
+        throw new BizException(ErrorCode.LLM_NOT_CONFIGURED,
+                "配置存在但缺少可用模型，请到设置页检查");
+    }
+
+    private Conversation getOwned(Long id, Long userId) {
+        Conversation c = getById(id);
+        if (c == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "会话不存在");
+        }
+        if (!userId.equals(c.getUserId())) {
+            throw new BizException(ErrorCode.FORBIDDEN, "无权访问该会话");
+        }
+        return c;
+    }
+
+    private java.util.Map<Long, String> loadChunkDocTitles(List<Long> chunkIds) {
+        // 用一条 SQL 拿 chunk → document 的标题映射
+        var rows = citationMapper.selectChunkTitles(chunkIds);
+        return rows.stream().collect(java.util.stream.Collectors.toMap(
+                r -> ((Number) r.get("chunkId")).longValue(),
+                r -> String.valueOf(r.get("docTitle")),
+                (a, b) -> a));
+    }
+
+    private ConversationVO toVO(Conversation c, String sourceDoc) {
+        ConversationVO vo = new ConversationVO();
+        vo.setId(c.getId());
+        vo.setTitle(c.getTitle());
+        vo.setSourceDoc(sourceDoc);
+        vo.setUpdatedAt(relativeTime(c.getUpdatedAt()));
+        vo.setGroup(group(c.getUpdatedAt()));
+        return vo;
+    }
+
+    private ChatMessageVO toVO(Message m) {
+        ChatMessageVO vo = new ChatMessageVO();
+        vo.setId(m.getId());
+        vo.setRole(m.getRole());
+        vo.setContent(m.getContent());
+        vo.setHelpLevel(m.getHelpLevel());
+        vo.setHelpReason(m.getHelpReason());
+        vo.setTokenIn(m.getTokenIn());
+        vo.setTokenOut(m.getTokenOut());
+        vo.setCostEstimate(m.getCostEstimate());
+        vo.setCreatedAt(m.getCreatedAt());
+        vo.setCitations(List.of());
+        return vo;
+    }
+
+    private String group(OffsetDateTime t) {
+        if (t == null) {
+            return "earlier";
+        }
+        LocalDate d = t.atZoneSameInstant(ZoneId.systemDefault()).toLocalDate();
+        LocalDate today = LocalDate.now();
+        if (d.equals(today)) {
+            return "today";
+        }
+        if (d.equals(today.minusDays(1))) {
+            return "yesterday";
+        }
+        return "earlier";
+    }
+
+    private String relativeTime(OffsetDateTime t) {
+        if (t == null) {
+            return "";
+        }
+        var z = t.atZoneSameInstant(ZoneId.systemDefault());
+        LocalDate d = z.toLocalDate();
+        LocalDate today = LocalDate.now();
+        if (d.equals(today)) {
+            return "%02d:%02d".formatted(z.getHour(), z.getMinute());
+        }
+        if (d.equals(today.minusDays(1))) {
+            return "昨天";
+        }
+        return "%d-%02d-%02d".formatted(d.getYear(), d.getMonthValue(), d.getDayOfMonth());
+    }
+}

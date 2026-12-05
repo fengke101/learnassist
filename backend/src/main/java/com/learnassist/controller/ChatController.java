@@ -1,0 +1,106 @@
+package com.learnassist.controller;
+
+import com.learnassist.common.result.ApiResult;
+import com.learnassist.model.dto.CreateConversationDTO;
+import com.learnassist.model.dto.SendMessageDTO;
+import com.learnassist.model.vo.ChatMessageVO;
+import com.learnassist.model.vo.ConversationVO;
+import com.learnassist.service.ChatService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import java.io.IOException;
+import java.util.List;
+
+/**
+ * 对话接口。路径与前端 api/modules/conversation.ts 对齐。
+ */
+@Slf4j
+@Tag(name = "对话", description = "发送消息并获取带引用的回答")
+@RestController
+@RequestMapping("/api/conversations")
+@RequiredArgsConstructor
+public class ChatController {
+
+    /** 演示用固定用户，接入 Sa-Token 后改成 StpUtil.getLoginIdAsLong() */
+    private static final Long DEMO_USER_ID = 1L;
+
+    private final ChatService chatService;
+
+    @Operation(summary = "会话列表")
+    @GetMapping
+    public ApiResult<List<ConversationVO>> list() {
+        return ApiResult.ok(chatService.listConversations(DEMO_USER_ID));
+    }
+
+    @Operation(summary = "新建会话")
+    @PostMapping
+    public ApiResult<ConversationVO> create(@RequestBody(required = false) CreateConversationDTO dto) {
+        String title = dto == null ? null : dto.getTitle();
+        Long docId = dto == null ? null : dto.getSourceDocumentId();
+        return ApiResult.ok(chatService.createConversation(title, DEMO_USER_ID));
+    }
+
+    @Operation(summary = "会话内的消息")
+    @GetMapping("/{id}/messages")
+    public ApiResult<List<ChatMessageVO>> messages(@PathVariable Long id) {
+        return ApiResult.ok(chatService.listMessages(id, DEMO_USER_ID));
+    }
+
+    @Operation(summary = "发送消息（等完整回答）")
+    @PostMapping("/{id}/messages")
+    public ApiResult<ChatMessageVO> send(@PathVariable Long id,
+                                         @Valid @RequestBody SendMessageDTO dto) {
+        return ApiResult.ok(chatService.send(id, dto.getContent(), dto.getHelpLevel(), DEMO_USER_ID));
+    }
+
+    /**
+     * 流式发送（SSE）。前端接入后使用，返回 text/event-stream。
+     */
+    @Operation(summary = "发送消息（流式）")
+    @PostMapping(value = "/{id}/messages/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter sendStream(@PathVariable Long id, @Valid @RequestBody SendMessageDTO dto) {
+        SseEmitter emitter = new SseEmitter(180_000L);
+
+        // 管线是同步跑的，放到单独线程避免占住 Tomcat 工作线程
+        Thread worker = new Thread(() -> {
+            try {
+                ChatMessageVO vo = chatService.sendStream(id, dto.getContent(), dto.getHelpLevel(),
+                        DEMO_USER_ID, delta -> {
+                            try {
+                                emitter.send(SseEmitter.event().name("delta").data(delta));
+                            } catch (IOException e) {
+                                // 客户端断开，忽略即可，让管线继续跑完以便落库
+                                log.debug("SSE 推送失败（客户端可能已断开）");
+                            }
+                        });
+                emitter.send(SseEmitter.event().name("done").data(vo));
+                emitter.complete();
+            } catch (Exception e) {
+                log.error("流式对话失败", e);
+                try {
+                    emitter.send(SseEmitter.event().name("error")
+                            .data(e.getMessage() == null ? "生成失败" : e.getMessage()));
+                } catch (IOException ignored) {
+                    // 已经断开就不必再推
+                }
+                emitter.completeWithError(e);
+            }
+        }, "sse-chat-" + id);
+        worker.setDaemon(true);
+        worker.start();
+
+        return emitter;
+    }
+}

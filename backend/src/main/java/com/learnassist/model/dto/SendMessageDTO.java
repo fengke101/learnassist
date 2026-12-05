@@ -1,0 +1,15 @@
+package com.learnassist.model.dto;
+
+import jakarta.validation.constraints.NotBlank;
+import lombok.Data;
+
+/** 发送消息入参 */
+@Data
+public class SendMessageDTO {
+
+    @NotBlank(message = "消息不能为空")
+    private String content;
+
+    /** 用户手动指定的帮助强度，可为空（由规则链决定） */
+    private String helpLevel;
+}
