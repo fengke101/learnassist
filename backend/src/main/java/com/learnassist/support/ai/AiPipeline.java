@@ -3,7 +3,6 @@ package com.learnassist.support.ai;
 import com.learnassist.support.ai.cite.Citation;
 import com.learnassist.support.ai.cite.CitationExtractor;
 import com.learnassist.support.ai.generate.ChatGenerator;
-import com.learnassist.support.ai.generate.SseChatGenerator;
 import com.learnassist.support.ai.intent.Intent;
 import com.learnassist.support.ai.intent.IntentClassifier;
 import com.learnassist.support.ai.intervention.RuleChainPolicy;
@@ -47,7 +46,7 @@ public class AiPipeline {
                       Retriever retriever,
                       RuleChainPolicy interventionPolicy,
                       PromptAssembler promptAssembler,
-                      SseChatGenerator generator,
+                      ChatGenerator generator,
                       CitationExtractor citationExtractor) {
         this.intentClassifier = intentClassifier;
         this.retriever = retriever;
@@ -55,6 +54,9 @@ public class AiPipeline {
         this.promptAssembler = promptAssembler;
         this.generator = generator;
         this.citationExtractor = citationExtractor;
+        org.slf4j.LoggerFactory.getLogger(AiPipeline.class)
+                .info("AI 管线就绪，生成器 = {}（{}）", generator.name(),
+                        generator.getClass().getSimpleName());
     }
 
     /**

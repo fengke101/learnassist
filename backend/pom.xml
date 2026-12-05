@@ -189,6 +189,15 @@
             <groupId>org.springframework.ai</groupId>
             <artifactId>spring-ai-openai</artifactId>
         </dependency>
+        <!--
+          DeepSeek 专用模块。它保留了 Spring AI 风格的 DeepSeekApi（builder 设 baseUrl/apiKey），
+          不像 spring-ai-openai 那样在 2.x 换成了 OpenAI 官方 SDK 的 OpenAIClient。
+          因为 DeepSeek 协议本身是 OpenAI 兼容的，这个 Api 也能指向其他兼容端点。
+        -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-deepseek</artifactId>
+        </dependency>
 
         <!--
           流式输出说明：

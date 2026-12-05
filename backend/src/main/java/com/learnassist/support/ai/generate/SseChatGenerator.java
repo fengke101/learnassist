@@ -29,6 +29,8 @@ import java.util.function.Consumer;
  */
 @Slf4j
 @Component
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
+        name = "learnassist.ai.generator", havingValue = "sse")
 public class SseChatGenerator implements ChatGenerator {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
