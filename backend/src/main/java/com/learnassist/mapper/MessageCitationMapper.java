@@ -19,7 +19,7 @@ public interface MessageCitationMapper extends BaseMapper<MessageCitation> {
      */
     @Select("""
             <script>
-            SELECT c.id AS "chunkId", d.title AS "docTitle"
+            SELECT c.id AS "chunkId", c.document_id AS "docId", d.title AS "docTitle"
             FROM document_chunk c
             JOIN document d ON d.id = c.document_id
             WHERE c.id IN

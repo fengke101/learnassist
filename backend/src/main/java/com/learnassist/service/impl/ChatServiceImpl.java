@@ -75,11 +75,18 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
 
         List<Long> docIds = list.stream().map(Conversation::getSourceDocumentId)
                 .filter(java.util.Objects::nonNull).distinct().toList();
-        var docTitles = docIds.isEmpty() ? java.util.Map.<Long, String>of()
-                : documentMapper.selectBatchIds(docIds).stream()
-                .collect(java.util.stream.Collectors.toMap(Document::getId, Document::getTitle));
+        // 用 HashMap 而不是 Map.of()：不可变 Map 的 get(null) 会抛 NPE，
+        // 而大部分会话的 sourceDocumentId 就是 null
+        var docTitles = new java.util.HashMap<Long, String>();
+        if (!docIds.isEmpty()) {
+            documentMapper.selectBatchIds(docIds)
+                    .forEach(d -> docTitles.put(d.getId(), d.getTitle()));
+        }
 
-        return list.stream().map(c -> toVO(c, docTitles.get(c.getSourceDocumentId()))).toList();
+        return list.stream()
+                .map(c -> toVO(c, c.getSourceDocumentId() == null
+                        ? null : docTitles.get(c.getSourceDocumentId())))
+                .toList();
     }
 
     @Override
@@ -112,8 +119,10 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
         // 引用 VO 需要文档标题，批量取一次
         List<Long> chunkIds = citations.stream().map(MessageCitation::getChunkId)
                 .filter(java.util.Objects::nonNull).distinct().toList();
-        var chunkTitles = chunkIds.isEmpty() ? java.util.Map.<Long, String>of()
-                : loadChunkDocTitles(chunkIds);
+        var chunkDocs = new java.util.HashMap<Long, ChunkDoc>();
+        if (!chunkIds.isEmpty()) {
+            chunkDocs.putAll(loadChunkDocs(chunkIds));
+        }
 
         var byMessage = citations.stream().collect(java.util.stream.Collectors.groupingBy(
                 MessageCitation::getMessageId));
@@ -124,7 +133,9 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
             vo.setCitations(list.stream().map(c -> {
                 CitationVO cv = new CitationVO();
                 cv.setChunkId(c.getChunkId());
-                cv.setDocTitle(chunkTitles.getOrDefault(c.getChunkId(), "资料"));
+                ChunkDoc info = chunkDocs.get(c.getChunkId());
+                cv.setDocId(info == null ? null : info.docId());
+                cv.setDocTitle(info == null ? "资料" : info.title());
                 cv.setAnchor(c.getAnchorText());
                 return cv;
             }).toList());
@@ -304,12 +315,17 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
         return c;
     }
 
-    private java.util.Map<Long, String> loadChunkDocTitles(List<Long> chunkIds) {
-        // 用一条 SQL 拿 chunk → document 的标题映射
+    /** chunk 所属文档的信息，引用芯片跳转需要 docId */
+    private record ChunkDoc(Long docId, String title) {
+    }
+
+    private java.util.Map<Long, ChunkDoc> loadChunkDocs(List<Long> chunkIds) {
         var rows = citationMapper.selectChunkTitles(chunkIds);
         return rows.stream().collect(java.util.stream.Collectors.toMap(
                 r -> ((Number) r.get("chunkId")).longValue(),
-                r -> String.valueOf(r.get("docTitle")),
+                r -> new ChunkDoc(
+                        r.get("docId") == null ? null : ((Number) r.get("docId")).longValue(),
+                        String.valueOf(r.get("docTitle"))),
                 (a, b) -> a));
     }
 
