@@ -1,0 +1,64 @@
+package com.learnassist.controller;
+
+import com.learnassist.common.result.ApiResult;
+import com.learnassist.model.vo.DocumentVO;
+import com.learnassist.service.AuthService;
+import com.learnassist.service.DocumentService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 文档只读接口。上传与解析链路待实现。
+ */
+@Tag(name = "文档", description = "文档库列表与详情（暂为只读）")
+@RestController
+@RequestMapping("/api/documents")
+@RequiredArgsConstructor
+public class DocumentController {
+
+    private final DocumentService documentService;
+    private final AuthService authService;
+
+    @Operation(summary = "文档分页列表")
+    @GetMapping
+    public ApiResult<Map<String, Object>> list(
+            @RequestParam(required = false) String query,
+            @RequestParam(required = false) String type,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false, defaultValue = "updated") String sort,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "12") int size) {
+
+        var slice = documentService.list(authService.currentUserId(), query, type, status, sort, page, size);
+
+        // 前端 PageResult 的形状：{ records, total, page, size }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("records", slice.records());
+        body.put("total", slice.total());
+        body.put("page", slice.page());
+        body.put("size", slice.size());
+        return ApiResult.ok(body);
+    }
+
+    @Operation(summary = "最近打开的文档")
+    @GetMapping("/recent")
+    public ApiResult<List<DocumentVO>> recent(@RequestParam(defaultValue = "6") int limit) {
+        return ApiResult.ok(documentService.recent(authService.currentUserId(), limit));
+    }
+
+    @Operation(summary = "文档详情")
+    @GetMapping("/{id}")
+    public ApiResult<DocumentVO> get(@PathVariable Long id) {
+        return ApiResult.ok(documentService.get(authService.currentUserId(), id));
+    }
+}

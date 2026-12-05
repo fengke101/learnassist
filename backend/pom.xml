@@ -92,6 +92,16 @@
             <artifactId>mybatis-plus-spring</artifactId>
             <version>${mybatis-plus.version}</version>
         </dependency>
+        <!--
+          MP 3.5.19 把分页插件也拆了出去：PaginationInnerInterceptor 现在在
+          mybatis-plus-jsqlparser 里（因为它靠 JSqlParser 改写 SQL）。
+          不加这个依赖，page() 不生效、且编译找不到分页拦截器。
+        -->
+        <dependency>
+            <groupId>com.baomidou</groupId>
+            <artifactId>mybatis-plus-jsqlparser</artifactId>
+            <version>${mybatis-plus.version}</version>
+        </dependency>
 
         <!--
           不加 runtime：JsonbTypeHandler 需要 org.postgresql.util.PGobject，

@@ -7,12 +7,24 @@ import { statsApi } from '@/api/modules/stats'
 import { documentApi } from '@/api/modules/document'
 import { reviewApi } from '@/api/modules/review'
 import { useAsync } from '@/composables/useAsync'
+import { useAuthStore } from '@/stores/auth'
 import { docIcon, docKind, docMeta, statusClass, statusText } from '@/utils/doc'
 import { errorText, toast } from '@/utils/feedback'
 import type { DocumentItem, OverviewStats, ReviewItem, ReviewSortKey } from '@/types/models'
 
 const router = useRouter()
+const auth = useAuthStore()
 const backendOk = ref<boolean | null>(null)
+
+/** 按时段给问候语，比写死"下午好"自然 */
+const greeting = computed(() => {
+  const h = new Date().getHours()
+  if (h < 6) return '夜深了'
+  if (h < 11) return '早上好'
+  if (h < 13) return '中午好'
+  if (h < 18) return '下午好'
+  return '晚上好'
+})
 
 const { data: overview, loading: loadingOverview } = useAsync<OverviewStats>(
   () => statsApi.overview(),
@@ -122,7 +134,7 @@ onMounted(async () => {
   <div class="home">
     <header class="home__head">
       <div>
-        <h1 class="home__title">下午好，董同学</h1>
+        <h1 class="home__title">{{ greeting }}，{{ auth.displayName }}</h1>
         <p class="home__sub">
           共 {{ docPage.total }} 份资料 · {{ reviews.length }} 个知识点待复习
         </p>
