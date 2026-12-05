@@ -12,4 +12,7 @@ public class SendMessageDTO {
 
     /** 用户手动指定的帮助强度，可为空（由规则链决定） */
     private String helpLevel;
+
+    /** 选中的预设。为空表示不套预设，完全交给规则链 */
+    private Long presetId;
 }

@@ -60,7 +60,8 @@ public class ChatController {
     @PostMapping("/{id}/messages")
     public ApiResult<ChatMessageVO> send(@PathVariable Long id,
                                          @Valid @RequestBody SendMessageDTO dto) {
-        return ApiResult.ok(chatService.send(id, dto.getContent(), dto.getHelpLevel(), authService.currentUserId()));
+        return ApiResult.ok(chatService.send(id, dto.getContent(), dto.getHelpLevel(),
+                dto.getPresetId(), authService.currentUserId()));
     }
 
     /**
@@ -75,7 +76,7 @@ public class ChatController {
         Thread worker = new Thread(() -> {
             try {
                 ChatMessageVO vo = chatService.sendStream(id, dto.getContent(), dto.getHelpLevel(),
-                        authService.currentUserId(), delta -> {
+                        dto.getPresetId(), authService.currentUserId(), delta -> {
                             try {
                                 emitter.send(SseEmitter.event().name("delta").data(delta));
                             } catch (IOException e) {

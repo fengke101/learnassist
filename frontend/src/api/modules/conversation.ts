@@ -23,7 +23,12 @@ export const conversationApi = {
   },
 
   /** 发送一条消息，返回助手回复。流式版本后续用 SSE 替换 */
-  send(conversationId: number, content: string, helpLevel?: HelpLevel): Promise<ChatMessage> {
+  send(
+    conversationId: number,
+    content: string,
+    helpLevel?: HelpLevel,
+    presetId?: number | null,
+  ): Promise<ChatMessage> {
     return pick<ChatMessage>({
       mock: () => ({
         id: Date.now(),
@@ -40,6 +45,7 @@ export const conversationApi = {
         http.post<ChatMessage>(`/api/conversations/${conversationId}/messages`, {
           content,
           helpLevel,
+          presetId,
         }),
       delay: 700,
     })

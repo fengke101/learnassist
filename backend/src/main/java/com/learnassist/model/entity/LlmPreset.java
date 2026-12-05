@@ -33,6 +33,9 @@ public class LlmPreset {
     @TableField("is_system")
     private Boolean isSystem;
 
+    /** AUTO 交给规则链；L1/L2/L3 强制该强度 */
+    private String defaultHelpLevel;
+
     private Boolean enabled;
 
     private OffsetDateTime createdAt;

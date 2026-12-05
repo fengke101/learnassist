@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { conversationApi } from '@/api/modules/conversation'
+import { presetApi, type Preset } from '@/api/modules/preset'
 import { helpEventApi } from '@/api/modules/helpEvent'
 import { useAsync } from '@/composables/useAsync'
 import { useLayoutStore } from '@/stores/layout'
@@ -106,6 +107,19 @@ watch(
   { immediate: true },
 )
 
+/* ---------------- 预设 ---------------- */
+const { data: presets } = useAsync<Preset[]>(() => presetApi.list(), [])
+const presetId = ref<number | null>(null)
+
+const activePreset = computed(
+  () => presets.value.find((p) => p.id === presetId.value) ?? null,
+)
+
+/** 预设指定了具体强度时，手动的帮助强度就不生效了 */
+const helpLevelLocked = computed(
+  () => activePreset.value != null && activePreset.value.helpLevel !== 'AUTO',
+)
+
 /* ---------------- 发送 ---------------- */
 const helpLevel = ref<HelpLevel>('L2')
 const sending = ref(false)
@@ -156,7 +170,7 @@ async function onSend() {
   scrollToBottom()
 
   try {
-    const reply = await conversationApi.send(cid, content, helpLevel.value)
+    const reply = await conversationApi.send(cid, content, helpLevel.value, presetId.value)
     localMessages.value.push(reply)
     scrollToBottom()
   } catch (e) {
@@ -205,8 +219,17 @@ function openCitation(c: Citation) {
         <AppIcon name="docs" :size="11" />{{ currentConversation.sourceDoc }}
       </span>
       <div class="chat__mode">
+        <span>预设</span>
+        <select v-model="presetId" class="sel">
+          <option :value="null">跟随规则</option>
+          <option v-for="p in presets" :key="p.id" :value="p.id">{{ p.name }}</option>
+        </select>
+      </div>
+
+      <div class="chat__mode">
         <span>帮助强度</span>
-        <select v-model="helpLevel" class="sel">
+        <select v-model="helpLevel" class="sel" :disabled="helpLevelLocked"
+                :title="helpLevelLocked ? '当前预设已指定帮助强度' : ''">
           <option value="L1">直接解答</option>
           <option value="L2">给提示</option>
           <option value="L3">引导思考</option>

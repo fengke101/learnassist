@@ -83,8 +83,15 @@ public class AiPipeline {
                 : retriever.retrieve(ctx, TOP_K);
         ctx.setHits(hits);
 
-        // ③ 干预判定
-        ctx.setDecision(interventionPolicy.decide(ctx));
+        // ③ 干预判定：预设指定了强度就用预设，否则交给规则链
+        if (ctx.getPresetHelpLevel() != null && !"AUTO".equals(ctx.getPresetHelpLevel())) {
+            ctx.setDecision(HelpDecision.of(
+                    ctx.getPresetHelpLevel(),
+                    "PRESET:" + (ctx.getPresetName() == null ? "custom" : ctx.getPresetName()),
+                    "已按预设「" + ctx.getPresetName() + "」调整帮助强度"));
+        } else {
+            ctx.setDecision(interventionPolicy.decide(ctx));
+        }
 
         // ④ 提示组装
         AssembledPrompt prompt = promptAssembler.assemble(ctx);

@@ -40,6 +40,12 @@ public class PipelineContext {
 
     private HelpDecision decision;
 
+    /** 预设强制指定的帮助强度，AUTO 表示交给规则链 */
+    private String presetHelpLevel;
+
+    /** 预设名称，用于 help_event 的 reason */
+    private String presetName;
+
     private AssembledPrompt prompt;
 
     // 统计

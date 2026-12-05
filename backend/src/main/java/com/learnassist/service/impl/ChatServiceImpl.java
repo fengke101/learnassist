@@ -19,6 +19,8 @@ import com.learnassist.model.entity.HelpEvent;
 import com.learnassist.model.entity.LlmEndpoint;
 import com.learnassist.model.entity.LlmEndpointModel;
 import com.learnassist.model.entity.LlmModel;
+import com.learnassist.model.entity.LlmPreset;
+import com.learnassist.model.entity.LlmPresetItem;
 import com.learnassist.model.entity.LlmProvider;
 import com.learnassist.model.entity.Message;
 import com.learnassist.model.entity.MessageCitation;
@@ -42,6 +44,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -62,6 +65,8 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
     private final LlmEndpointModelMapper endpointModelMapper;
     private final LlmProviderMapper providerMapper;
     private final LlmModelMapper modelMapper;
+    private final com.learnassist.mapper.LlmPresetMapper presetMapper;
+    private final com.learnassist.mapper.LlmPresetItemMapper presetItemMapper;
     private final EndpointResolver endpointResolver;
     private final AiPipeline pipeline;
 
@@ -147,19 +152,20 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public ChatMessageVO send(Long conversationId, String content, String helpLevel, Long userId) {
-        return doSend(conversationId, content, helpLevel, userId, null);
+    public ChatMessageVO send(Long conversationId, String content, String helpLevel,
+                              Long presetId, Long userId) {
+        return doSend(conversationId, content, helpLevel, presetId, userId, null);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ChatMessageVO sendStream(Long conversationId, String content, String helpLevel,
-                                    Long userId, Consumer<String> onDelta) {
-        return doSend(conversationId, content, helpLevel, userId, onDelta);
+                                    Long presetId, Long userId, Consumer<String> onDelta) {
+        return doSend(conversationId, content, helpLevel, presetId, userId, onDelta);
     }
 
     private ChatMessageVO doSend(Long conversationId, String content, String helpLevel,
-                                 Long userId, Consumer<String> onDelta) {
+                                 Long presetId, Long userId, Consumer<String> onDelta) {
         Conversation conv = getOwned(conversationId, userId);
 
         // ① 先落用户消息，即使后续调用失败，提问也不会丢
@@ -173,6 +179,7 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
         // ② 组装上下文。必须排除刚存进去的这条，否则 FIRST_ASK 规则永远不命中
         PipelineContext ctx = buildContext(conv, content, userId, userMsg.getId());
         ctx.setConversationId(conversationId);
+        applyPreset(ctx, presetId, userId);
 
         // ③ 跑管线
         PipelineResult result;
@@ -247,6 +254,68 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
     }
 
     /* ==================== 内部 ==================== */
+
+    /**
+     * 套用预设：帮助强度由预设决定，请求参数覆盖端点级配置。
+     *
+     * <p>系统提示词不参与——它固定在 PromptAssembler 里，是产品语义的一部分。
+     */
+    private void applyPreset(PipelineContext ctx, Long presetId, Long userId) {
+        if (presetId == null) {
+            return;
+        }
+        LlmPreset preset = presetMapper.selectById(presetId);
+        if (preset == null) {
+            return;
+        }
+        boolean system = Boolean.TRUE.equals(preset.getIsSystem());
+        if (!system && !java.util.Objects.equals(preset.getUserId(), userId)) {
+            log.warn("用户 {} 试图使用不属于自己的预设 {}", userId, presetId);
+            return;
+        }
+
+        ctx.setPresetHelpLevel(preset.getDefaultHelpLevel());
+        ctx.setPresetName(preset.getName());
+
+        var items = presetItemMapper.selectList(Wrappers.<LlmPresetItem>lambdaQuery()
+                .eq(LlmPresetItem::getPresetId, presetId));
+        if (items.isEmpty()) {
+            return;
+        }
+
+        Map<String, Object> presetParams = items.stream().collect(
+                java.util.stream.Collectors.toMap(
+                        LlmPresetItem::getParamCode,
+                        i -> coerce(i.getValueText()), (a, b) -> a));
+
+        ResolvedEndpoint base = ctx.getEndpoint();
+        Map<String, Object> merged = com.learnassist.support.llm.ParamMerger
+                .merge(base.params(), presetParams);
+
+        // ResolvedEndpoint 是不可变 record，参数变了要重建
+        ctx.setEndpoint(new ResolvedEndpoint(
+                base.id(), base.providerCode(), base.protocol(), base.baseUrl(),
+                base.apiKey(), base.modelKey(), base.scope(), base.timeoutMs(),
+                base.modelsPath(), merged));
+    }
+
+    private Object coerce(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String v = raw.trim();
+        if ("true".equalsIgnoreCase(v)) {
+            return Boolean.TRUE;
+        }
+        if ("false".equalsIgnoreCase(v)) {
+            return Boolean.FALSE;
+        }
+        try {
+            return v.contains(".") ? Double.parseDouble(v) : Long.parseLong(v);
+        } catch (NumberFormatException e) {
+            return v;
+        }
+    }
 
     private PipelineContext buildContext(Conversation conv, String content,
                                          Long userId, Long currentMessageId) {

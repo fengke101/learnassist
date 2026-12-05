@@ -18,12 +18,13 @@ public interface ChatService {
     List<ChatMessageVO> listMessages(Long conversationId, Long userId);
 
     /** 发一条消息并等待完整回答 */
-    ChatMessageVO send(Long conversationId, String content, String helpLevel, Long userId);
+    ChatMessageVO send(Long conversationId, String content, String helpLevel,
+                       Long presetId, Long userId);
 
     /**
      * 流式发消息。onDelta 每收到一段文本回调一次，返回值是完整回答。
      * 前端接入 SSE 后使用。
      */
     ChatMessageVO sendStream(Long conversationId, String content, String helpLevel,
-                             Long userId, Consumer<String> onDelta);
+                             Long presetId, Long userId, Consumer<String> onDelta);
 }
