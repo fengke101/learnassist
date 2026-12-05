@@ -80,11 +80,26 @@
             <artifactId>mybatis-plus-spring-boot4-starter</artifactId>
             <version>${mybatis-plus.version}</version>
         </dependency>
+        <!--
+          MP 3.5.9 之后做了模块化拆分：
+            mybatis-plus-extension  → 只剩插件与工具，【不再】含 ServiceImpl
+            mybatis-plus-spring     → ServiceImpl / IService 搬到了这里，
+                                      包名也变成 com.baomidou.mybatisplus.spring.service
+          不加这个依赖，继承 ServiceImpl 会编译不过。
+        -->
+        <dependency>
+            <groupId>com.baomidou</groupId>
+            <artifactId>mybatis-plus-spring</artifactId>
+            <version>${mybatis-plus.version}</version>
+        </dependency>
 
+        <!--
+          不加 runtime：JsonbTypeHandler 需要 org.postgresql.util.PGobject，
+          编译期就要可见。运行时本来也要它，去掉 scope 正好两边都满足。
+        -->
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
-            <scope>runtime</scope>
         </dependency>
 
         <!--
