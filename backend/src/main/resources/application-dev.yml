@@ -1,11 +1,49 @@
-# 开发环境：H2 内存库，clone 下来即可启动，无需安装数据库
+# 开发环境：连接 docker-compose 起的 PostgreSQL + pgvector
+# 启动：cd learnassist && docker compose up -d
+# 端口用 55432 是为了避开本机已有的 5432
+server:
+  port: 8080
+
 spring:
   datasource:
-    url: jdbc:h2:mem:learnassist;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE
-    driver-class-name: org.h2.Driver
-    username: sa
-    password: ""
-  h2:
-    console:
-      enabled: true
-      path: /h2-console
+    url: jdbc:postgresql://localhost:55432/learnassist
+    driver-class-name: org.postgresql.Driver
+    username: postgres
+    password: test123
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+
+  # Flyway 启动时自动执行 db/migration 下的脚本
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    validate-on-migrate: false
+
+  data:
+    redis:
+      host: localhost
+      port: 56379
+      database: 0
+      timeout: 3000ms
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
+
+# Sa-Token：会话存 Redis，多实例可共享
+sa-token:
+  token-name: la-token
+  timeout: 7200
+  active-timeout: -1
+  is-concurrent: true
+  is-share: false
+  token-style: uuid
+  is-log: false
+
+logging:
+  level:
+    com.learnassist: debug
+    org.springframework.jdbc.core: info

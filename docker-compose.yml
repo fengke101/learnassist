@@ -1,0 +1,46 @@
+# LearnAssist 本地开发环境
+# 启动：docker compose up -d
+# 停止：docker compose down
+# 清空数据：docker compose down -v
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: la-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: learnassist
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: test123
+      # 中文排序与比较
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    ports:
+      # 宿主机 55432 → 容器 5432，避开本机已有的 5432
+      - "55432:5432"
+    volumes:
+      - la-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d learnassist"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    container_name: la-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass ""
+    ports:
+      # 宿主机 56379 → 容器 6379
+      - "56379:6379"
+    volumes:
+      - la-redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  la-pgdata:
+  la-redisdata:
