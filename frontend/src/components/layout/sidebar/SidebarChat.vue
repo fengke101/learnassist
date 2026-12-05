@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { conversationApi } from '@/api/modules/conversation'
@@ -9,9 +9,17 @@ import type { Conversation } from '@/types/models'
 const route = useRoute()
 const router = useRouter()
 
-const { data: conversations, loading } = useAsync<Conversation[]>(
+const { data: conversations, loading, reload } = useAsync<Conversation[]>(
   () => conversationApi.list(),
   [],
+)
+
+// 新建会话后 ChatView 会把 conv 写进 query，这里跟着刷新侧栏
+watch(
+  () => route.query.conv,
+  (v, old) => {
+    if (v && v !== old) void reload()
+  },
 )
 
 /** 当前会话：优先吃 URL 上的 ?conv=，否则取第一条 */
@@ -20,6 +28,11 @@ const activeId = computed(() => {
   if (typeof q === 'string' && q) return Number(q)
   return conversations.value[0]?.id ?? null
 })
+
+/** 带时间戳，保证在 /chat 页时也能触发 ChatView 的 watch */
+function startNewChat() {
+  void router.push({ path: '/chat', query: { new: String(Date.now()) } })
+}
 
 function pick(c: Conversation) {
   void router.replace({ path: '/chat', query: { conv: String(c.id) } })
@@ -40,7 +53,7 @@ const grouped = computed(() => {
 
 <template>
   <div class="sn-head">对话</div>
-  <button class="sn-new" @click="router.push('/chat')">
+  <button class="sn-new" @click="startNewChat">
     <AppIcon name="plus" :size="14" :stroke-width="2.2" />
     新对话
   </button>

@@ -2,8 +2,11 @@ package com.learnassist.support.ai.generate;
 
 import com.learnassist.support.llm.ResolvedEndpoint;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.messages.part.MessagePart;
+import org.springframework.ai.chat.messages.part.TextPart;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.deepseek.DeepSeekChatModel;
@@ -52,15 +55,21 @@ public class SpringAiChatGenerator implements ChatGenerator {
         Prompt prompt = new Prompt(buildMessages(req), buildOptions(req));
 
         AtomicInteger completion = new AtomicInteger();
+        AtomicInteger chunks = new AtomicInteger();
         try {
             model.stream(prompt)
                     .doOnNext(resp -> {
+                        chunks.incrementAndGet();
                         String text = extractText(resp);
+                        if (chunks.get() == 1) {
+                            log.debug("首个 chunk 文本 = {}", text);
+                        }
                         if (text != null && !text.isEmpty()) {
                             completion.addAndGet(text.length());
                             onDelta.accept(text);
                         }
                     })
+                    .doOnComplete(() -> log.info("流结束，共 {} 个 chunk，累计 {} 字符", chunks.get(), completion.get()))
                     .blockLast();
         } catch (Exception e) {
             log.error("Spring AI 生成失败 {}", ep.describe(), e);
@@ -115,20 +124,37 @@ public class SpringAiChatGenerator implements ChatGenerator {
      * <p>Spring AI 的 result.output.text 在不同版本里有 getText() / getContent() 两种名字，
      * 这里用反射兜底，避免因为小版本升级而编译不过。
      */
+    /**
+     * 从 ChatResponse 里取文本。
+     *
+     * <p>Spring AI 2.1 把消息内容改成了 parts 结构：
+     * 流式响应的 {@code getText()} 常常是空，真正的内容在
+     * {@code getParts()} 的 TextPart 里。两处都要看。
+     */
     private String extractText(ChatResponse resp) {
-        if (resp == null || resp.getResult() == null || resp.getResult().getOutput() == null) {
+        if (resp == null || resp.getResult() == null) {
             return null;
         }
-        Object output = resp.getResult().getOutput();
-        try {
-            var m = output.getClass().getMethod("getText");
-            Object v = m.invoke(output);
-            return v == null ? null : v.toString();
-        } catch (Exception ignored) {
-            // 落到下面的 toString 兜底
+        AssistantMessage msg = resp.getResult().getOutput();
+        if (msg == null) {
+            return null;
         }
-        String s = output.toString();
-        return s == null || s.isEmpty() ? null : s;
+
+        String text = msg.getText();
+        if (text != null && !text.isEmpty()) {
+            return text;
+        }
+
+        StringBuilder sb = new StringBuilder();
+        List<MessagePart> parts = msg.getParts();
+        if (parts != null) {
+            for (MessagePart p : parts) {
+                if (p instanceof TextPart tp && tp.text() != null) {
+                    sb.append(tp.text());
+                }
+            }
+        }
+        return sb.isEmpty() ? null : sb.toString();
     }
 
     private String cacheKey(ResolvedEndpoint ep) {

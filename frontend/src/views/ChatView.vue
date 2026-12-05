@@ -25,10 +25,11 @@ onMounted(() => layout.setAiAvailable(false))
 onUnmounted(() => layout.setAiAvailable(true))
 
 /* ---------------- 会话列表 ---------------- */
-const { data: conversations, loading: loadingConversations } = useAsync<Conversation[]>(
-  () => conversationApi.list(),
-  [],
-)
+const {
+  data: conversations,
+  loading: loadingConversations,
+  reload: reloadConversations,
+} = useAsync<Conversation[]>(() => conversationApi.list(), [])
 
 const currentId = ref<number | null>(
   typeof route.query.conv === 'string' && route.query.conv ? Number(route.query.conv) : null,
@@ -42,9 +43,27 @@ watch(
   },
 )
 
+/** 用户主动点了「新对话」：不要把 currentId 自动回填成第一个会话 */
+const manualNew = ref(false)
+
 watch(conversations, (list) => {
-  if (currentId.value == null && list.length) currentId.value = list[0]!.id
+  if (!manualNew.value && currentId.value == null && list.length) {
+    currentId.value = list[0]!.id
+  }
 })
+
+// 侧栏点「新对话」时带 ?new=<时间戳>，这里清空并回到欢迎页
+watch(
+  () => route.query.new,
+  (v) => {
+    if (!v) return
+    manualNew.value = true
+    currentId.value = null
+    localMessages.value = []
+    draft.value = ''
+    void router.replace({ path: '/chat' })
+  },
+)
 
 const currentConversation = computed(
   () => conversations.value.find((c) => c.id === currentId.value) ?? null,
@@ -107,10 +126,22 @@ function scrollToBottom() {
 async function onSend() {
   const content = draft.value.trim()
   if (!content || sending.value) return
-  const cid = currentId.value
+
+  // 没有会话时自动开一个——用户点了建议问题或直接输入，不该被"先建会话"拦住
+  let cid = currentId.value
   if (cid == null) {
-    toast.info('还没有可用的会话')
-    return
+    try {
+      const conv = await conversationApi.create()
+      cid = conv.id
+      manualNew.value = false
+      currentId.value = conv.id
+      // 写进 URL：侧栏据此刷新列表，刷新页面也能回到这个会话
+      await router.replace({ path: '/chat', query: { conv: String(conv.id) } })
+      await reloadConversations()
+    } catch (e) {
+      toast.error(errorText(e))
+      return
+    }
   }
 
   localMessages.value.push({
