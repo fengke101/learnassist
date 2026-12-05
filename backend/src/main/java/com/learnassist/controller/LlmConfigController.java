@@ -33,18 +33,13 @@ import java.util.List;
 @RequiredArgsConstructor
 public class LlmConfigController {
 
-    /**
-     * 演示用固定用户。接入 Sa-Token 后改成 {@code StpUtil.getLoginIdAsLong()}，
-     * 这是唯一需要改动的地方。
-     */
-    private static final Long DEMO_USER_ID = 1L;
-
     private final LlmConfigService service;
+    private final com.learnassist.service.AuthService authService;
 
     @Operation(summary = "已配置的模型列表")
     @GetMapping
     public ApiResult<List<LlmConfigVO>> list() {
-        return ApiResult.ok(service.list(DEMO_USER_ID));
+        return ApiResult.ok(service.list(authService.currentUserId()));
     }
 
     @Operation(summary = "厂商预设")
@@ -56,27 +51,27 @@ public class LlmConfigController {
     @Operation(summary = "新建配置")
     @PostMapping
     public ApiResult<LlmConfigVO> create(@Valid @RequestBody LlmConfigSaveDTO dto) {
-        return ApiResult.ok(service.save(dto, null, DEMO_USER_ID));
+        return ApiResult.ok(service.save(dto, null, authService.currentUserId()));
     }
 
     @Operation(summary = "更新配置")
     @PutMapping("/{id}")
     public ApiResult<LlmConfigVO> update(@PathVariable Long id,
                                          @Valid @RequestBody LlmConfigSaveDTO dto) {
-        return ApiResult.ok(service.save(dto, id, DEMO_USER_ID));
+        return ApiResult.ok(service.save(dto, id, authService.currentUserId()));
     }
 
     @Operation(summary = "删除配置")
     @DeleteMapping("/{id}")
     public ApiResult<Void> remove(@PathVariable Long id) {
-        service.remove(id, DEMO_USER_ID);
+        service.remove(id, authService.currentUserId());
         return ApiResult.ok();
     }
 
     @Operation(summary = "测试已保存的配置")
     @PostMapping("/{id}/test")
     public ApiResult<ConnectionTestVO> test(@PathVariable Long id) {
-        return ApiResult.ok(service.test(id, DEMO_USER_ID));
+        return ApiResult.ok(service.test(id, authService.currentUserId()));
     }
 
     @Operation(summary = "拉取厂商可用模型")

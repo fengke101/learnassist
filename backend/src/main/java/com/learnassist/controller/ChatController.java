@@ -33,15 +33,13 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ChatController {
 
-    /** 演示用固定用户，接入 Sa-Token 后改成 StpUtil.getLoginIdAsLong() */
-    private static final Long DEMO_USER_ID = 1L;
-
     private final ChatService chatService;
+    private final com.learnassist.service.AuthService authService;
 
     @Operation(summary = "会话列表")
     @GetMapping
     public ApiResult<List<ConversationVO>> list() {
-        return ApiResult.ok(chatService.listConversations(DEMO_USER_ID));
+        return ApiResult.ok(chatService.listConversations(authService.currentUserId()));
     }
 
     @Operation(summary = "新建会话")
@@ -49,20 +47,20 @@ public class ChatController {
     public ApiResult<ConversationVO> create(@RequestBody(required = false) CreateConversationDTO dto) {
         String title = dto == null ? null : dto.getTitle();
         Long docId = dto == null ? null : dto.getSourceDocumentId();
-        return ApiResult.ok(chatService.createConversation(title, DEMO_USER_ID));
+        return ApiResult.ok(chatService.createConversation(title, authService.currentUserId()));
     }
 
     @Operation(summary = "会话内的消息")
     @GetMapping("/{id}/messages")
     public ApiResult<List<ChatMessageVO>> messages(@PathVariable Long id) {
-        return ApiResult.ok(chatService.listMessages(id, DEMO_USER_ID));
+        return ApiResult.ok(chatService.listMessages(id, authService.currentUserId()));
     }
 
     @Operation(summary = "发送消息（等完整回答）")
     @PostMapping("/{id}/messages")
     public ApiResult<ChatMessageVO> send(@PathVariable Long id,
                                          @Valid @RequestBody SendMessageDTO dto) {
-        return ApiResult.ok(chatService.send(id, dto.getContent(), dto.getHelpLevel(), DEMO_USER_ID));
+        return ApiResult.ok(chatService.send(id, dto.getContent(), dto.getHelpLevel(), authService.currentUserId()));
     }
 
     /**
@@ -77,7 +75,7 @@ public class ChatController {
         Thread worker = new Thread(() -> {
             try {
                 ChatMessageVO vo = chatService.sendStream(id, dto.getContent(), dto.getHelpLevel(),
-                        DEMO_USER_ID, delta -> {
+                        authService.currentUserId(), delta -> {
                             try {
                                 emitter.send(SseEmitter.event().name("delta").data(delta));
                             } catch (IOException e) {

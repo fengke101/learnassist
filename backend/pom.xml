@@ -241,6 +241,12 @@
             <version>3.18.0</version>
         </dependency>
 
+        <!-- Redis 的 JSON 序列化需要它来支持 java.time 类型 -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.datatype</groupId>
+            <artifactId>jackson-datatype-jsr310</artifactId>
+        </dependency>
+
         <!-- 统计页导出报告用 -->
         <dependency>
             <groupId>com.alibaba</groupId>
