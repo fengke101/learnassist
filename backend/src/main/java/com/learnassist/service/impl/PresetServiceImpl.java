@@ -77,6 +77,7 @@ public class PresetServiceImpl extends ServiceImpl<LlmPresetMapper, LlmPreset>
         p.setIsSystem(false);
         p.setEnabled(true);
         p.setDefaultHelpLevel(normalizeLevel(dto.getHelpLevel()));
+        p.setPrompt(dto.getPrompt());
         p.setCreatedAt(OffsetDateTime.now());
         save(p);
 
@@ -91,6 +92,7 @@ public class PresetServiceImpl extends ServiceImpl<LlmPresetMapper, LlmPreset>
         p.setName(dto.getName().trim());
         p.setDescription(dto.getDescription());
         p.setDefaultHelpLevel(normalizeLevel(dto.getHelpLevel()));
+        p.setPrompt(dto.getPrompt());
         updateById(p);
 
         itemMapper.delete(Wrappers.<LlmPresetItem>lambdaQuery()
@@ -124,6 +126,7 @@ public class PresetServiceImpl extends ServiceImpl<LlmPresetMapper, LlmPreset>
         p.setIsSystem(false);
         p.setEnabled(true);
         p.setDefaultHelpLevel(src.getDefaultHelpLevel());
+        p.setPrompt(src.getPrompt());
         p.setCreatedAt(OffsetDateTime.now());
         save(p);
 
@@ -189,6 +192,7 @@ public class PresetServiceImpl extends ServiceImpl<LlmPresetMapper, LlmPreset>
         vo.setHelpLevel(p.getDefaultHelpLevel() == null ? "AUTO" : p.getDefaultHelpLevel());
         vo.setIsSystem(p.getIsSystem());
         vo.setEditable(!Boolean.TRUE.equals(p.getIsSystem()));
+        vo.setPrompt(p.getPrompt());
         vo.setParams(params);
         return vo;
     }

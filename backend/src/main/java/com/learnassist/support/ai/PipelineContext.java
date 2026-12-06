@@ -43,6 +43,9 @@ public class PipelineContext {
     /** 预设强制指定的帮助强度，AUTO 表示交给规则链 */
     private String presetHelpLevel;
 
+    /** 预设里用户写的提示词（角色与风格），不含保护段 */
+    private String presetPrompt;
+
     /** 预设名称，用于 help_event 的 reason */
     private String presetName;
 

@@ -36,6 +36,9 @@ public class LlmPreset {
     /** AUTO 交给规则链；L1/L2/L3 强制该强度 */
     private String defaultHelpLevel;
 
+    /** 预设的提示词主体（角色与风格），用户可编辑 */
+    private String prompt;
+
     private Boolean enabled;
 
     private OffsetDateTime createdAt;

@@ -276,6 +276,7 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
 
         ctx.setPresetHelpLevel(preset.getDefaultHelpLevel());
         ctx.setPresetName(preset.getName());
+        ctx.setPresetPrompt(preset.getPrompt());
 
         var items = presetItemMapper.selectList(Wrappers.<LlmPresetItem>lambdaQuery()
                 .eq(LlmPresetItem::getPresetId, presetId));

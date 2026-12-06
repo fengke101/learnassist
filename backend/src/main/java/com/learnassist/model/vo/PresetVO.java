@@ -17,5 +17,7 @@ public class PresetVO {
     private Boolean isSystem;
     /** 是否可编辑：系统预设为 false，用户预设为 true */
     private Boolean editable;
+    /** 预设提示词（角色与风格） */
+    private String prompt;
     private Map<String, Object> params;
 }

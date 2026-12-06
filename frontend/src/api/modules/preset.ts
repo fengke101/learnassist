@@ -11,6 +11,8 @@ export interface Preset {
   isSystem: boolean
   /** 内置预设不可直接改，需要先克隆 */
   editable: boolean
+  /** 预设提示词（角色与风格）。系统保护段不在这里，由后端固定拼接 */
+  prompt?: string
   params: Record<string, unknown>
 }
 
@@ -18,6 +20,8 @@ export interface PresetSavePayload {
   name: string
   description?: string
   helpLevel?: string
+  /** 预设提示词：角色与风格 */
+  prompt?: string
   params?: Record<string, unknown>
 }
 
