@@ -1,5 +1,5 @@
 import { http } from '../client'
-import { pick } from '../config'
+import { DATA_SOURCE, pick } from '../config'
 import { MOCK_MASTERY, MOCK_OVERVIEW, makeCost, makeTrend } from '../mock/stats'
 import type { OverviewStats, StatsDetail, StatsRange, StudyDuration } from '@/types/models'
 
@@ -66,6 +66,34 @@ export const statsApi = {
       api: () => http.get<StudyDuration>('/api/stats/duration', { range }),
       delay: 200,
     })
+  },
+
+  /**
+   * 导出 CSV。
+   *
+   * <p>不能用 <a download> 直接链过去——下载请求带不上 la-token 请求头，
+   * 后端会当未登录。这里用 fetch 拿 blob 再触发下载。
+   */
+  async exportCsv(range: StatsRange = '30d'): Promise<void> {
+    if (DATA_SOURCE !== 'api') {
+      throw new Error('后端尚未就绪，无法导出')
+    }
+    const token = localStorage.getItem('la-token') ?? ''
+    const resp = await fetch(`/api/stats/export?range=${range}`, {
+      headers: token ? { 'la-token': token } : {},
+    })
+    if (!resp.ok) {
+      throw new Error(`导出失败：HTTP ${resp.status}`)
+    }
+    const blob = await resp.blob()
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `learnassist-stats-${range}.csv`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
   },
 
   /** 理解度曲线：帮了之后真的学会了吗 */

@@ -42,8 +42,23 @@ async function onReport(r: Report) {
   }
 }
 
-function onExport(kind: 'pdf' | 'csv') {
-  toast.info(`${kind === 'pdf' ? 'PDF 报告' : 'CSV 数据'}导出待后端接口就绪`)
+const exporting = ref(false)
+
+async function onExport(kind: 'pdf' | 'csv') {
+  if (kind === 'pdf') {
+    toast.info('PDF 报告待实现，先用 CSV')
+    return
+  }
+  if (exporting.value) return
+  exporting.value = true
+  try {
+    await statsApi.exportCsv('30d')
+    toast.success('CSV 已下载')
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    exporting.value = false
+  }
 }
 </script>
 
