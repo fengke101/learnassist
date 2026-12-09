@@ -26,6 +26,18 @@ export interface SseHandlers {
 const TOKEN_KEY = 'la-token'
 
 /**
+ * SSE 请求的 base。
+ *
+ * <p>为什么单独一个变量：Vite 开发代理会把 SSE 响应截断成单个 chunk
+ * （实测 234 字节后流就结束），流式变成「等全部生成完再一次性吐出」。
+ * 所以流式请求绕开代理直连后端，普通请求仍走代理。
+ * 后端 CORS 允许 http://localhost:*，直连没问题。
+ *
+ * <p>生产环境留空，走同源。
+ */
+const SSE_BASE = import.meta.env.VITE_SSE_BASE ?? ''
+
+/**
  * 发起一次流式请求。
  *
  * @returns 完整文本（拼好的增量）
@@ -37,7 +49,8 @@ export async function postStream(
 ): Promise<string> {
   const token = localStorage.getItem(TOKEN_KEY) ?? ''
 
-  const resp = await fetch(url, {
+  const fullUrl = SSE_BASE ? SSE_BASE + url : url
+  const resp = await fetch(fullUrl, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -58,7 +71,7 @@ export async function postStream(
   let chunks = 0
   let frames = 0
 
-  console.log('[sse] 连接建立', url, resp.status, resp.headers.get('content-type'))
+  console.log('[sse] 连接建立', fullUrl, resp.status, resp.headers.get('content-type'))
 
   // 逐块读，按空行切帧
   for (;;) {
