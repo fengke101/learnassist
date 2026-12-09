@@ -1,0 +1,213 @@
+package com.learnassist.service.impl;
+
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.learnassist.common.exception.BizException;
+import com.learnassist.common.exception.ErrorCode;
+import com.learnassist.mapper.HelpEventMapper;
+import com.learnassist.mapper.ReviewAnswerMapper;
+import com.learnassist.mapper.ReviewItemMapper;
+import com.learnassist.mapper.ReviewOptionMapper;
+import com.learnassist.mapper.ReviewQuestionMapper;
+import com.learnassist.mapper.ReviewSessionMapper;
+import com.learnassist.model.entity.HelpEvent;
+import com.learnassist.model.entity.ReviewAnswer;
+import com.learnassist.model.entity.ReviewItem;
+import com.learnassist.model.entity.ReviewOption;
+import com.learnassist.model.entity.ReviewQuestion;
+import com.learnassist.model.entity.ReviewSession;
+import com.learnassist.service.ReviewService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class ReviewServiceImpl implements ReviewService {
+
+    private final ReviewItemMapper itemMapper;
+    private final ReviewQuestionMapper questionMapper;
+    private final ReviewOptionMapper optionMapper;
+    private final ReviewSessionMapper sessionMapper;
+    private final ReviewAnswerMapper answerMapper;
+    private final HelpEventMapper helpEventMapper;
+
+    @Override
+    public Map<String, Object> question(Long userId, Long itemId) {
+        ReviewItem item = getOwned(userId, itemId);
+
+        ReviewQuestion q = questionMapper.selectOne(Wrappers.<ReviewQuestion>lambdaQuery()
+                .eq(ReviewQuestion::getReviewItemId, itemId)
+                .orderByAsc(ReviewQuestion::getId)
+                .last("limit 1"));
+
+        if (q == null) {
+            throw new BizException(ErrorCode.NOT_FOUND,
+                    "这个知识点还没有题目，题目自动生成待实现");
+        }
+
+        List<ReviewOption> options = optionMapper.selectList(
+                Wrappers.<ReviewOption>lambdaQuery()
+                        .eq(ReviewOption::getQuestionId, q.getId())
+                        .orderByAsc(ReviewOption::getSeq));
+
+        List<Map<String, Object>> opts = options.stream().map(o -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("key", o.getOptionKey());
+            m.put("text", o.getContent());
+            return m;
+        }).toList();
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("id", q.getId());
+        out.put("itemId", item.getId());
+        out.put("stem", q.getStem());
+        out.put("options", opts);
+        // 注意：不返回 correctKey，判题在后端做
+        return out;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> answer(Long userId, Long itemId, String chosenKey) {
+        ReviewItem item = getOwned(userId, itemId);
+
+        ReviewQuestion q = questionMapper.selectOne(Wrappers.<ReviewQuestion>lambdaQuery()
+                .eq(ReviewQuestion::getReviewItemId, itemId)
+                .orderByAsc(ReviewQuestion::getId)
+                .last("limit 1"));
+        if (q == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "题目不存在");
+        }
+
+        boolean correct = q.getCorrectKey() != null && q.getCorrectKey().equalsIgnoreCase(chosenKey);
+
+        // 掌握度：答对 +12，答错 -8，夹在 0~100
+        int before = item.getMastery() == null ? 0 : item.getMastery();
+        int after = Math.max(0, Math.min(100, correct ? before + 12 : before - 8));
+
+        ReviewItem patch = new ReviewItem();
+        patch.setId(item.getId());
+        patch.setMastery(after);
+        patch.setReviewCount((item.getReviewCount() == null ? 0 : item.getReviewCount()) + 1);
+        patch.setLastReviewedAt(OffsetDateTime.now());
+        // 间隔重复：答对推后 3 天，答错明天再来
+        patch.setDueAt(OffsetDateTime.now().plusDays(correct ? 3 : 1));
+        itemMapper.updateById(patch);
+
+        // 记录作答。review_answer.session_id 是 NOT NULL，
+        // 没有进行中的会话就先开一个
+        ReviewSession session = getOrCreateSession(userId);
+
+        ReviewAnswer ans = new ReviewAnswer();
+        ans.setSessionId(session.getId());
+        ans.setQuestionId(q.getId());
+        ans.setChosenKey(chosenKey);
+        ans.setCorrect(correct);
+        ans.setSkipped(false);
+        ans.setUsedHint(false);
+        ans.setAnsweredAt(OffsetDateTime.now());
+        answerMapper.insert(ans);
+
+        // 会话计数
+        ReviewSession sp = new ReviewSession();
+        sp.setId(session.getId());
+        sp.setAnswered((session.getAnswered() == null ? 0 : session.getAnswered()) + 1);
+        sp.setCorrectCount((session.getCorrectCount() == null ? 0 : session.getCorrectCount())
+                + (correct ? 1 : 0));
+        sessionMapper.updateById(sp);
+
+        // 回填 help_event.resolved_independently：
+        // 这条曲线要的就是「用完帮助后是否真的独立做对」
+        markIndependently(userId, itemId, correct);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("correct", correct);
+        out.put("correctKey", q.getCorrectKey());
+        out.put("explanation", q.getExplanation());
+        out.put("mastery", after);
+        return out;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> start(Long userId, List<Long> itemIds) {
+        List<ReviewItem> items = itemMapper.selectList(Wrappers.<ReviewItem>lambdaQuery()
+                .eq(ReviewItem::getUserId, userId)
+                .orderByAsc(ReviewItem::getMastery)
+                .last("limit 20"));
+
+        List<Long> ids = (itemIds == null || itemIds.isEmpty())
+                ? items.stream().map(ReviewItem::getId).toList()
+                : itemIds;
+
+        ReviewSession session = new ReviewSession();
+        session.setUserId(userId);
+        session.setTotal(ids.size());
+        session.setAnswered(0);
+        session.setCorrectCount(0);
+        session.setStartedAt(OffsetDateTime.now());
+        sessionMapper.insert(session);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("sessionId", session.getId());
+        out.put("itemIds", ids);
+        return out;
+    }
+
+    /* ==================== 内部 ==================== */
+
+    /** 取进行中的会话，没有就新建一个 */
+    private ReviewSession getOrCreateSession(Long userId) {
+        ReviewSession s = sessionMapper.selectOne(Wrappers.<ReviewSession>lambdaQuery()
+                .eq(ReviewSession::getUserId, userId)
+                .isNull(ReviewSession::getFinishedAt)
+                .orderByDesc(ReviewSession::getId)
+                .last("limit 1"));
+        if (s != null) {
+            return s;
+        }
+        ReviewSession created = new ReviewSession();
+        created.setUserId(userId);
+        created.setTotal(0);
+        created.setAnswered(0);
+        created.setCorrectCount(0);
+        created.setStartedAt(OffsetDateTime.now());
+        sessionMapper.insert(created);
+        return created;
+    }
+
+    /** 把最近一条针对该知识点的干预事件标成"已独立做对" */
+    private void markIndependently(Long userId, Long itemId, boolean correct) {
+        HelpEvent event = helpEventMapper.selectOne(Wrappers.<HelpEvent>lambdaQuery()
+                .eq(HelpEvent::getUserId, userId)
+                .eq(HelpEvent::getReviewItemId, itemId)
+                .orderByDesc(HelpEvent::getId)
+                .last("limit 1"));
+        if (event == null) {
+            return;
+        }
+        HelpEvent patch = new HelpEvent();
+        patch.setId(event.getId());
+        patch.setResolvedIndependently(correct);
+        helpEventMapper.updateById(patch);
+    }
+
+    private ReviewItem getOwned(Long userId, Long itemId) {
+        ReviewItem item = itemMapper.selectById(itemId);
+        if (item == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "复习项不存在");
+        }
+        if (!userId.equals(item.getUserId())) {
+            throw new BizException(ErrorCode.FORBIDDEN, "无权访问该复习项");
+        }
+        return item;
+    }
+}

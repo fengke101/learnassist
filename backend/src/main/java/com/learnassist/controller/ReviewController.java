@@ -5,10 +5,14 @@ import com.learnassist.common.result.ApiResult;
 import com.learnassist.mapper.ReviewItemMapper;
 import com.learnassist.model.entity.ReviewItem;
 import com.learnassist.service.AuthService;
+import com.learnassist.service.ReviewService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -27,6 +31,7 @@ import java.util.Map;
 public class ReviewController {
 
     private final ReviewItemMapper reviewItemMapper;
+    private final ReviewService reviewService;
     private final AuthService authService;
 
     @Operation(summary = "待复习队列")
@@ -61,5 +66,30 @@ public class ReviewController {
         }).toList();
 
         return ApiResult.ok(out);
+    }
+
+    @Operation(summary = "取题目")
+    @GetMapping("/items/{itemId}/question")
+    public ApiResult<Map<String, Object>> question(@PathVariable Long itemId) {
+        return ApiResult.ok(reviewService.question(authService.currentUserId(), itemId));
+    }
+
+    @Operation(summary = "提交答案")
+    @PostMapping("/items/{itemId}/answer")
+    public ApiResult<Map<String, Object>> answer(@PathVariable Long itemId,
+                                                 @RequestBody Map<String, Object> body) {
+        String chosen = body.get("chosenKey") == null ? null : String.valueOf(body.get("chosenKey"));
+        return ApiResult.ok(reviewService.answer(authService.currentUserId(), itemId, chosen));
+    }
+
+    @Operation(summary = "开始一轮复习")
+    @PostMapping("/start")
+    @SuppressWarnings("unchecked")
+    public ApiResult<Map<String, Object>> start(@RequestBody(required = false) Map<String, Object> body) {
+        List<Long> ids = null;
+        if (body != null && body.get("itemIds") instanceof List<?> raw) {
+            ids = raw.stream().map(v -> Long.valueOf(String.valueOf(v))).toList();
+        }
+        return ApiResult.ok(reviewService.start(authService.currentUserId(), ids));
     }
 }
