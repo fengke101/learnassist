@@ -2,8 +2,16 @@ package com.learnassist.controller;
 
 import com.learnassist.common.result.ApiResult;
 import com.learnassist.model.vo.DocumentVO;
+import com.learnassist.model.dto.CreateDocumentDTO;
 import com.learnassist.service.AuthService;
+import com.learnassist.service.DocumentContentService;
 import com.learnassist.service.DocumentService;
+import com.learnassist.service.IngestService;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.multipart.MultipartFile;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +35,8 @@ import java.util.Map;
 public class DocumentController {
 
     private final DocumentService documentService;
+    private final DocumentContentService contentService;
+    private final IngestService ingestService;
     private final AuthService authService;
 
     @Operation(summary = "文档分页列表")
@@ -60,5 +70,38 @@ public class DocumentController {
     @GetMapping("/{id}")
     public ApiResult<DocumentVO> get(@PathVariable Long id) {
         return ApiResult.ok(documentService.get(authService.currentUserId(), id));
+    }
+
+    @Operation(summary = "阅读器内容")
+    @GetMapping("/{id}/content")
+    public ApiResult<Map<String, Object>> content(@PathVariable Long id) {
+        return ApiResult.ok(contentService.content(authService.currentUserId(), id));
+    }
+
+    @Operation(summary = "上传文档")
+    @PostMapping(value = "/upload", consumes = "multipart/form-data")
+    public ApiResult<DocumentVO> upload(@RequestPart("file") MultipartFile file,
+                                        @RequestParam(required = false) Long courseId) {
+        return ApiResult.ok(ingestService.upload(authService.currentUserId(), file, courseId));
+    }
+
+    @Operation(summary = "新建空白文档")
+    @PostMapping
+    public ApiResult<DocumentVO> create(@RequestBody CreateDocumentDTO dto) {
+        return ApiResult.ok(ingestService.createBlank(authService.currentUserId(), dto.getTitle()));
+    }
+
+    @Operation(summary = "重新解析")
+    @PostMapping("/{id}/parse")
+    public ApiResult<Void> retryParse(@PathVariable Long id) {
+        ingestService.retry(authService.currentUserId(), id);
+        return ApiResult.ok();
+    }
+
+    @Operation(summary = "删除文档")
+    @DeleteMapping("/{id}")
+    public ApiResult<Void> remove(@PathVariable Long id) {
+        ingestService.remove(authService.currentUserId(), id);
+        return ApiResult.ok();
     }
 }

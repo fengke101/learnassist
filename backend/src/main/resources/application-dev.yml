@@ -2,7 +2,9 @@
 # 启动：cd learnassist && docker compose up -d
 # 端口用 55432 是为了避开本机已有的 5432
 server:
-  port: 8080
+  # 不用 8080：Windows 的 Hyper-V/WSL 动态保留段 8076-8175 会把它占掉，
+  # 表现为「端口显示空闲但绑定失败」。9090 在保留段之外。
+  port: 9090
 
 spring:
   datasource:

@@ -1,0 +1,30 @@
+package com.learnassist.support.doc;
+
+import java.nio.file.Path;
+import java.util.List;
+
+/**
+ * 文档解析器。把文件拆成带页码的文本块。
+ *
+ * <p>锚点（页码）必须在解析时记录，事后补不回来——这是「证据锚点」的地基。
+ */
+public interface DocumentParser {
+
+    /** 支持的扩展名（小写，不带点） */
+    List<String> supports();
+
+    /**
+     * 解析文件。
+     *
+     * @return 按页组织的文本块
+     */
+    ParsedDocument parse(Path file) throws Exception;
+
+    /** 解析结果 */
+    record ParsedDocument(List<ParsedPage> pages, int totalChars) {
+    }
+
+    /** 一页 */
+    record ParsedPage(int pageNo, String title, List<String> paragraphs) {
+    }
+}

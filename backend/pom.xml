@@ -257,6 +257,13 @@
             <artifactId>jackson-datatype-jsr310</artifactId>
         </dependency>
 
+        <!-- PDF 文本提取：按页抽文本，正好对应证据锚点的页码 -->
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>3.0.3</version>
+        </dependency>
+
         <!-- 统计页导出报告用 -->
         <dependency>
             <groupId>com.alibaba</groupId>
