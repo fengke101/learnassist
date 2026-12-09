@@ -38,6 +38,9 @@ public class ReviewServiceImpl implements ReviewService {
     private final ReviewSessionMapper sessionMapper;
     private final ReviewAnswerMapper answerMapper;
     private final HelpEventMapper helpEventMapper;
+    private final com.learnassist.mapper.DocumentChunkMapper chunkMapper;
+    private final com.learnassist.support.llm.ChatEndpointProvider endpointProvider;
+    private final com.learnassist.support.ai.generate.QuestionGenerator questionGenerator;
 
     @Override
     public Map<String, Object> question(Long userId, Long itemId) {
@@ -49,8 +52,8 @@ public class ReviewServiceImpl implements ReviewService {
                 .last("limit 1"));
 
         if (q == null) {
-            throw new BizException(ErrorCode.NOT_FOUND,
-                    "这个知识点还没有题目，题目自动生成待实现");
+            // 没有现成题目时现场生成一道，生成成功就存下来复用
+            q = generateAndSave(userId, item);
         }
 
         List<ReviewOption> options = optionMapper.selectList(
@@ -163,6 +166,59 @@ public class ReviewServiceImpl implements ReviewService {
     }
 
     /* ==================== 内部 ==================== */
+
+    /**
+     * 用 LLM 从知识块生成一道题并入库。
+     *
+     * <p>三道防线：
+     * 1. 复习项没关联知识块 → 明确告诉用户，不硬编
+     * 2. 没有可用模型端点 → 同上
+     * 3. 模型输出解析失败 → 同样给可读提示，而不是 500
+     */
+    private ReviewQuestion generateAndSave(Long userId, ReviewItem item) {
+        if (item.getChunkId() == null) {
+            throw new BizException(ErrorCode.NOT_FOUND,
+                    "这个知识点还没有关联资料，无法出题。请在文档库中重新生成复习项");
+        }
+        var chunk = chunkMapper.selectById(item.getChunkId());
+        if (chunk == null || chunk.getContent() == null || chunk.getContent().isBlank()) {
+            throw new BizException(ErrorCode.NOT_FOUND, "关联的知识块内容为空，无法出题");
+        }
+
+        var ep = endpointProvider.optional(userId);
+        if (ep == null) {
+            throw new BizException(ErrorCode.LLM_NOT_CONFIGURED,
+                    "需要先配置一个对话模型才能自动出题");
+        }
+
+        log.info("为复习项 #{} 生成题目（模型 {}）", item.getId(), ep.modelKey());
+        var generated = questionGenerator.generate(chunk.getContent(), ep);
+        if (generated == null) {
+            throw new BizException(ErrorCode.UPSTREAM_TIMEOUT,
+                    "题目生成失败，可以稍后重试或换一个模型");
+        }
+
+        ReviewQuestion q = new ReviewQuestion();
+        q.setReviewItemId(item.getId());
+        q.setStem(generated.stem());
+        q.setCorrectKey(generated.correctKey());
+        q.setExplanation(generated.explanation());
+        q.setCreatedAt(OffsetDateTime.now());
+        questionMapper.insert(q);
+
+        int seq = 1;
+        for (var o : generated.options()) {
+            ReviewOption opt = new ReviewOption();
+            opt.setQuestionId(q.getId());
+            opt.setOptionKey(o.key());
+            opt.setContent(o.text());
+            opt.setSeq(seq++);
+            optionMapper.insert(opt);
+        }
+
+        log.info("题目已生成 #{} 选项 {} 个", q.getId(), generated.options().size());
+        return q;
+    }
 
     /** 取进行中的会话，没有就新建一个 */
     private ReviewSession getOrCreateSession(Long userId) {
