@@ -88,9 +88,14 @@ public class ParseWorker {
             patch.setProgress(100);
             patch.setPageCount(parsed.pages().size());
             patch.setChunkCount(drafts.size());
-            patch.setErrorMessage(null);
             patch.setUpdatedAt(OffsetDateTime.now());
             documentMapper.updateById(patch);
+
+            // error_message 得单独置空：updateById 会跳过 null 字段，
+            // 不显式 set 的话，上一次解析失败的原因会一直挂在文档上
+            documentMapper.update(null, Wrappers.<Document>lambdaUpdate()
+                    .eq(Document::getId, documentId)
+                    .set(Document::getErrorMessage, null));
 
             finishTask(documentId, "DONE", "解析完成，" + drafts.size() + " 个知识块");
             log.info("解析完成 document#{} {} 块 {}ms", documentId, drafts.size(),

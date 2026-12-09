@@ -263,6 +263,16 @@
             <artifactId>poi-ooxml</artifactId>
             <version>5.4.1</version>
         </dependency>
+        <!--
+          .doc 是 Word 97-2003 的二进制格式，HWPF 在 scratchpad 里，
+          poi-ooxml 只覆盖 OOXML（docx/xlsx/pptx）。
+          不加这个依赖，老 .doc 上传后只会得到一句「没有可用的解析器」。
+        -->
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-scratchpad</artifactId>
+            <version>5.4.1</version>
+        </dependency>
 
         <!-- PDF 文本提取：按页抽文本，正好对应证据锚点的页码 -->
         <dependency>

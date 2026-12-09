@@ -26,7 +26,7 @@ import java.util.Locale;
 public class IngestServiceImpl implements IngestService {
 
     /** 能解析的格式 */
-    private static final List<String> PARSABLE = List.of("pdf", "txt", "md", "markdown", "docx");
+    private static final List<String> PARSABLE = List.of("pdf", "txt", "md", "markdown", "docx", "doc");
 
     /**
      * 能上传但暂时不解析的格式。
@@ -35,7 +35,7 @@ public class IngestServiceImpl implements IngestService {
      * 比一句"格式不支持"更有用——至少原始文件在系统里，后续补了 OCR/ASR 就能重跑。
      */
     private static final List<String> STORAGE_ONLY = List.of(
-            "doc", "pptx", "ppt", "png", "jpg", "jpeg", "webp", "mp3", "wav", "m4a");
+            "pptx", "ppt", "png", "jpg", "jpeg", "webp", "mp3", "wav", "m4a");
 
     private static final long MAX_BYTES = 100L * 1024 * 1024;
 
