@@ -45,6 +45,14 @@ sa-token:
   token-style: uuid
   is-log: false
 
+# 检索模式：keyword（默认，零依赖）/ vector / hybrid
+# 向量那两档需要先在设置页配一套 scope=EMBED 的端点，否则自动降级到 keyword
+learnassist:
+  retrieval:
+    mode: keyword
+  storage:
+    root: ./data/uploads
+
 logging:
   level:
     com.learnassist: debug

@@ -49,4 +49,33 @@ public interface DocumentChunkMapper extends BaseMapper<DocumentChunk> {
                                        @Param("p2") String p2,
                                        @Param("p3") String p3,
                                        @Param("limit") int limit);
+
+    /**
+     * 向量检索。{@code <=>} 是 pgvector 的余弦距离操作符，MP 的 Wrapper 生成不了，
+     * 必须原生 SQL。参数传 '[1,2,3]' 字符串，PG 自己转 vector。
+     *
+     * <p>只查与查询向量同一模型的 embedding——换过嵌入模型的数据不能混着比。
+     */
+    @Select("""
+            SELECT c.id AS chunk_id,
+                   c.document_id,
+                   d.title AS doc_title,
+                   c.content,
+                   c.page_no,
+                   c.audio_start_ms,
+                   (1 - (e.embedding <=> #{vec}::vector))::float AS score
+            FROM document_embedding e
+            JOIN document_chunk c ON c.id = e.chunk_id
+            JOIN document d ON d.id = c.document_id
+            WHERE d.user_id = #{userId}
+              AND d.status = 'READY'
+              AND c.review_state <> 'REJECTED'
+              AND e.model_key = #{modelKey}
+            ORDER BY e.embedding <=> #{vec}::vector
+            LIMIT #{limit}
+            """)
+    List<RetrievalHit> searchByVector(@Param("userId") Long userId,
+                                      @Param("vec") String vec,
+                                      @Param("modelKey") String modelKey,
+                                      @Param("limit") int limit);
 }
