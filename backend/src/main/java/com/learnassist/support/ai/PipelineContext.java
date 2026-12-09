@@ -43,6 +43,14 @@ public class PipelineContext {
     /** 预设强制指定的帮助强度，AUTO 表示交给规则链 */
     private String presetHelpLevel;
 
+    /**
+     * 用户在滑块上手动选的帮助强度。
+     *
+     * <p>null 表示没动过滑块，这时完全交给规则链判断；
+     * 一旦用户选了，规则只能把帮助往更少的方向调，不能擅自加码。
+     */
+    private String userHelpLevel;
+
     /** 预设里用户写的提示词（角色与风格），不含保护段 */
     private String presetPrompt;
 

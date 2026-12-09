@@ -83,14 +83,14 @@ public class AiPipeline {
                 : retriever.retrieve(ctx, TOP_K);
         ctx.setHits(hits);
 
-        // ③ 干预判定：预设指定了强度就用预设，否则交给规则链
+        // ③ 干预判定：预设 > 用户手选 > 规则链
         if (ctx.getPresetHelpLevel() != null && !"AUTO".equals(ctx.getPresetHelpLevel())) {
             ctx.setDecision(HelpDecision.of(
                     ctx.getPresetHelpLevel(),
                     "PRESET:" + (ctx.getPresetName() == null ? "custom" : ctx.getPresetName()),
                     "已按预设「" + ctx.getPresetName() + "」调整帮助强度"));
         } else {
-            ctx.setDecision(interventionPolicy.decide(ctx));
+            ctx.setDecision(resolveLevel(ctx));
         }
 
         // ④ 提示组装
@@ -130,6 +130,58 @@ public class AiPipeline {
 
         return new PipelineResult(answer, citations, ctx.getDecision(),
                 usage[0], usage[1], latency);
+    }
+
+    /**
+     * 没被预设固定时，用户手选与规则链谁说了算。
+     *
+     * <p>规则只允许把帮助强度往「更少」的方向调——这正是产品的立意：学生该自己
+     * 思考的时候，系统主动降低帮助。反过来说，用户主动选了「引导思考」，规则就
+     * 不该擅自加码成「直接解答」。
+     *
+     * <p>唯一例外是用户当场明确要答案（ASKED_FOR_ANSWER），那是此刻的明确表态，
+     * 优先级高于滑块上先前的偏好。
+     */
+    private HelpDecision resolveLevel(PipelineContext ctx) {
+        HelpDecision auto = interventionPolicy.decide(ctx);
+        String user = ctx.getUserHelpLevel();
+        if (user == null || user.isBlank() || "AUTO".equals(user)) {
+            return auto;
+        }
+        if ("ASKED_FOR_ANSWER".equals(auto.getRuleHit())) {
+            return auto;
+        }
+        int autoRank = rank(auto.getLevel());
+        int userRank = rank(user);
+
+        // 规则比用户要的更保守：采纳规则，但得说清为什么比他要的少
+        if (autoRank > userRank) {
+            return HelpDecision.of(auto.getLevel(), auto.getRuleHit(),
+                    auto.getReason() + "（你选的是" + label(user) + "，这次先少给一点）");
+        }
+        // 同级时用规则的，它带着「你已经问了几次」这类说明，比「按你选的」有信息量
+        if (autoRank == userRank) {
+            return auto;
+        }
+        return HelpDecision.of(user, "USER_CHOICE", "按你选的帮助强度来");
+    }
+
+    /** 给用户看的强度名，reason 里要用 */
+    private static String label(String level) {
+        return switch (level == null ? "" : level) {
+            case "L1" -> "直接解答";
+            case "L3" -> "引导思考";
+            default -> "给提示";
+        };
+    }
+
+    /** L1 给得最多，L3 给得最少；数字越大越保守 */
+    private static int rank(String level) {
+        return switch (level == null ? "" : level) {
+            case "L1" -> 1;
+            case "L3" -> 3;
+            default -> 2;
+        };
     }
 
     private double temperature(PipelineContext ctx) {

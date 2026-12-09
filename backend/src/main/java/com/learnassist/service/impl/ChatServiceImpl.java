@@ -179,6 +179,8 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
         // ② 组装上下文。必须排除刚存进去的这条，否则 FIRST_ASK 规则永远不命中
         PipelineContext ctx = buildContext(conv, content, userId, userMsg.getId());
         ctx.setConversationId(conversationId);
+        // 用户手选的强度先落进上下文，再由 AiPipeline 决定它和规则链谁优先
+        ctx.setUserHelpLevel(helpLevel);
         applyPreset(ctx, presetId, userId);
 
         // ③ 跑管线

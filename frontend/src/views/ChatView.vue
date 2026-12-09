@@ -129,15 +129,29 @@ const HELP_HINTS = [
   '只反问，不给答案',
 ]
 
+/**
+ * 用户手选的帮助强度。null 表示没动过滑块，这时完全交给后端的干预规则链。
+ *
+ * <p>不默认成 L2：那样「用户没表态」和「用户选了给提示」就分不出来，
+ * 「第一次提问该直接讲清楚」这类规则也就永远不生效了。
+ */
+const helpLevel = ref<HelpLevel | null>(null)
+
 const helpLevelIndex = computed({
-  get: () => Math.max(1, HELP_ORDER.indexOf(helpLevel.value) + 1),
+  get: () => Math.max(1, HELP_ORDER.indexOf(helpLevel.value ?? 'L2') + 1),
   set: (v: number) => {
     helpLevel.value = HELP_ORDER[Math.min(3, Math.max(1, v)) - 1]!
   },
 })
 
+const helpLevelLabel = computed(() =>
+  helpLevel.value == null ? '跟随规则' : HELP_LABELS[helpLevelIndex.value - 1],
+)
+const helpLevelHint = computed(() =>
+  helpLevel.value == null ? '按你的学习状态自动调节' : HELP_HINTS[helpLevelIndex.value - 1],
+)
+
 /* ---------------- 发送 ---------------- */
-const helpLevel = ref<HelpLevel>('L2')
 const sending = ref(false)
 const bodyRef = ref<HTMLElement | null>(null)
 
@@ -203,7 +217,12 @@ async function onSend() {
     if (streamMode.value) {
       await sendWithStream(cid, content)
     } else {
-      const reply = await conversationApi.send(cid, content, helpLevel.value, presetId.value)
+      const reply = await conversationApi.send(
+        cid,
+        content,
+        helpLevel.value ?? undefined,
+        presetId.value,
+      )
       localMessages.value.push(reply)
     }
     scrollToBottom()
@@ -225,7 +244,7 @@ async function sendWithStream(cid: number, content: string) {
     id: -Date.now(),
     role: 'ASSISTANT',
     content: '',
-    helpLevel: helpLevel.value,
+    helpLevel: helpLevel.value ?? undefined,
     citations: [],
     createdAt: new Date().toISOString(),
   })
@@ -236,7 +255,7 @@ async function sendWithStream(cid: number, content: string) {
     const reply = await conversationApi.sendStream(
       cid,
       content,
-      helpLevel.value,
+      helpLevel.value ?? undefined,
       presetId.value,
       (delta) => {
         const target = localMessages.value[idx]
@@ -316,8 +335,8 @@ function openCitation(c: Citation) {
           class="help-slider__range"
           :disabled="helpLevelLocked"
         />
-        <span class="help-slider__label">{{ HELP_LABELS[helpLevelIndex - 1] }}</span>
-        <span class="help-slider__hint">{{ HELP_HINTS[helpLevelIndex - 1] }}</span>
+        <span class="help-slider__label">{{ helpLevelLabel }}</span>
+        <span class="help-slider__hint">{{ helpLevelHint }}</span>
       </div>
     </div>
 
