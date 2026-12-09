@@ -118,12 +118,16 @@ async function onFilePicked(ev: Event) {
   uploading.value = true
   uploadPercent.value = 0
   try {
-    await documentApi.upload(file, {
+    const created = await documentApi.upload(file, {
       onProgress: (p) => {
         uploadPercent.value = p
       },
     })
-    toast.success(`《${file.name}》已上传`)
+    toast.success(`《${file.name}》已上传，正在解析`)
+    await reload()
+
+    // 解析是异步的，轮询直到出结果。最多等 45 秒
+    await pollParse(created.id)
     await reload()
   } catch (e) {
     toast.error(errorText(e))
@@ -131,6 +135,31 @@ async function onFilePicked(ev: Event) {
     uploading.value = false
     uploadPercent.value = 0
   }
+}
+
+/** 轮询文档解析状态 */
+async function pollParse(docId: number) {
+  const started = Date.now()
+  const TIMEOUT = 45_000
+  const INTERVAL = 1500
+
+  while (Date.now() - started < TIMEOUT) {
+    await new Promise((r) => setTimeout(r, INTERVAL))
+    try {
+      const d = await documentApi.get(docId)
+      if (d.status === 'READY') {
+        toast.success(`解析完成，切出 ${d.chunkCount ?? 0} 个知识块`)
+        return
+      }
+      if (d.status === 'FAILED') {
+        toast.error(d.errorMessage || '解析失败，可以点重试')
+        return
+      }
+    } catch {
+      // 单次查询失败继续等，不打断
+    }
+  }
+  toast.info('解析还在进行，稍后刷新看看')
 }
 
 /* ---------------- 卡片操作 ---------------- */

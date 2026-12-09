@@ -19,8 +19,18 @@ const client: AxiosInstance = axios.create({
   headers: { 'Content-Type': 'application/json' },
 })
 
+/** 与后端 sa-token.token-name 保持一致 */
+const TOKEN_KEY = 'la-token'
+
 client.interceptors.request.use((config) => {
   config.headers['X-Request-Id'] = crypto.randomUUID()
+
+  // 登录后拿到的 token 存 localStorage，每个请求都要带上，
+  // 否则后端 Sa-Token 一律当未登录处理
+  const token = localStorage.getItem(TOKEN_KEY)
+  if (token) {
+    config.headers[TOKEN_KEY] = token
+  }
   return config
 })
 

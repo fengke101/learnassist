@@ -98,16 +98,25 @@ export const documentApi = {
     })
   },
 
-  /** 上传文件。真实实现走 multipart，进度由 onProgress 回调上报 */
-  upload(file: File, options: UploadOptions = {}): Promise<CreateDocumentResult> {
-    return pick({
+  /**
+   * 上传文件。返回的文档状态是 PARSING，解析在后台异步进行，
+   * 调用方用 {@link documentApi.get} 轮询直到 READY / FAILED。
+   */
+  upload(file: File, options: UploadOptions = {}): Promise<DocumentItem> {
+    return pick<DocumentItem>({
       mock: async () => {
-        // 模拟上传进度
         for (let p = 0; p <= 100; p += 20) {
           await new Promise((r) => setTimeout(r, 90))
           options.onProgress?.(p)
         }
-        return { documentId: Date.now(), taskId: Date.now() + 1 }
+        return {
+          id: Date.now(),
+          title: file.name,
+          type: 'MARKDOWN' as const,
+          status: 'READY' as const,
+          chunkCount: 3,
+          updatedAt: new Date().toISOString(),
+        }
       },
       empty: () => {
         options.onProgress?.(0)
@@ -116,7 +125,7 @@ export const documentApi = {
       api: async () => {
         const form = new FormData()
         form.append('file', file)
-        return http.post<CreateDocumentResult>('/api/documents/upload', form, {
+        return http.post<DocumentItem>('/api/documents/upload', form, {
           headers: { 'Content-Type': 'multipart/form-data' },
           onUploadProgress: (e) => {
             if (e.total) options.onProgress?.(Math.round((e.loaded / e.total) * 100))

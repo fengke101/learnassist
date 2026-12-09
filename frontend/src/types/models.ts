@@ -30,6 +30,8 @@ export interface DocumentItem {
   /** 文件体积（字节），用于排序与展示 */
   sizeBytes?: number
   updatedAt: string
+  /** 解析失败时的原因，成功时为空 */
+  errorMessage?: string
 }
 
 export interface Course {
