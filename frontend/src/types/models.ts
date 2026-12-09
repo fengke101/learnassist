@@ -32,6 +32,8 @@ export interface DocumentItem {
   updatedAt: string
   /** 解析失败时的原因，成功时为空 */
   errorMessage?: string
+  /** 真实扩展名（pdf / docx / doc / md ...），阅读器据此挑渲染器 */
+  format?: string
 }
 
 export interface Course {
@@ -344,8 +346,11 @@ export interface TranscriptSegment {
 }
 
 export interface DocumentContent {
-  documentId: number
-  docType: DocType
+  /** 后端返回的字段名是 docId，不是 documentId */
+  docId: number
+  /** 文档标题，部分查看器的工具栏会显示 */
+  title?: string
+  docType?: DocType
   /** 分页内容（PDF / DOCX / PPTX / MARKDOWN） */
   pages: DocPage[]
   /** 图片类文档的所有图片 */

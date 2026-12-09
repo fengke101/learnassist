@@ -117,6 +117,7 @@ function goBack() {
         :key="doc!.id"
         :content="content"
         :anchor="anchor"
+        :format="doc!.format"
         @locate="onLocate"
       />
     </div>

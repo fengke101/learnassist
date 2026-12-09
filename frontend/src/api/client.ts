@@ -36,6 +36,8 @@ client.interceptors.request.use((config) => {
 
 client.interceptors.response.use(
   (resp) => {
+    // 二进制响应（原文件下载）不是 ApiResult，直接给出去
+    if (resp.config.responseType === 'blob') return resp.data as never
     const body = resp.data as ApiResult
     if (body.code !== 0) throw new BizError(body.code, body.message, body.traceId)
     return body.data as never

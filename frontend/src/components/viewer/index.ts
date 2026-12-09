@@ -1,7 +1,7 @@
 import { registerViewer, getViewer, listViewers, hasViewer } from './registry'
-import PdfViewer from './PdfViewer.vue'
+import PdfCanvasViewer from './PdfCanvasViewer.vue'
 import SlidesViewer from './SlidesViewer.vue'
-import DocxViewer from './DocxViewer.vue'
+import DocxRenderViewer from './DocxRenderViewer.vue'
 import MarkdownViewer from './MarkdownViewer.vue'
 import ImageViewer from './ImageViewer.vue'
 import AudioViewer from './AudioViewer.vue'
@@ -14,7 +14,7 @@ import AudioViewer from './AudioViewer.vue'
 registerViewer({
   type: 'PDF',
   label: 'PDF 阅读',
-  component: PdfViewer,
+  component: PdfCanvasViewer,
   supportsPageAnchor: true,
   supportsTimeAnchor: false,
 })
@@ -30,7 +30,7 @@ registerViewer({
 registerViewer({
   type: 'DOCX',
   label: 'Word 文档',
-  component: DocxViewer,
+  component: DocxRenderViewer,
   supportsPageAnchor: false,
   supportsTimeAnchor: false,
 })

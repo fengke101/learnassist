@@ -36,7 +36,7 @@ function makeWaveform(seed = 7, n = 120): number[] {
 
 /* ==================== 1. PDF：操作系统 ==================== */
 const PDF_CONTENT: DocumentContent = {
-  documentId: 1,
+  docId: 1,
   docType: 'PDF',
   pages: [
     {
@@ -109,7 +109,7 @@ const PDF_CONTENT: DocumentContent = {
 
 /* ==================== 2. PPTX：线性代数 ==================== */
 const PPTX_CONTENT: DocumentContent = {
-  documentId: 3,
+  docId: 3,
   docType: 'PPTX',
   pages: [
     {
@@ -162,7 +162,7 @@ const PPTX_CONTENT: DocumentContent = {
 
 /* ==================== 3. DOCX：计算机网络 ==================== */
 const DOCX_CONTENT: DocumentContent = {
-  documentId: 5,
+  docId: 5,
   docType: 'DOCX',
   pages: [
     {
@@ -217,7 +217,7 @@ const DOCX_CONTENT: DocumentContent = {
 
 /* ==================== 4. IMAGE：物理板书 ==================== */
 const IMAGE_CONTENT: DocumentContent = {
-  documentId: 8,
+  docId: 8,
   docType: 'IMAGE',
   pages: [],
   images: [
@@ -250,7 +250,7 @@ const IMAGE_CONTENT: DocumentContent = {
 
 /* ==================== 5. AUDIO：红黑树录音 ==================== */
 const AUDIO_CONTENT: DocumentContent = {
-  documentId: 2,
+  docId: 2,
   docType: 'AUDIO',
   pages: [],
   durationMs: 3480_000,
@@ -275,7 +275,7 @@ const AUDIO_CONTENT: DocumentContent = {
 
 /* ==================== 6. MARKDOWN：笔记（验证扩展性） ==================== */
 const MARKDOWN_CONTENT: DocumentContent = {
-  documentId: 13,
+  docId: 13,
   docType: 'MARKDOWN',
   pages: [
     {

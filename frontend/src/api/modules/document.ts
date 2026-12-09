@@ -1,5 +1,5 @@
 import { http } from '../client'
-import { pick } from '../config'
+import { DATA_SOURCE, pick } from '../config'
 import { MOCK_COURSES, MOCK_DOCUMENTS } from '../mock/data'
 import { MOCK_CONTENTS } from '../mock/content'
 import type {
@@ -69,6 +69,19 @@ export const documentApi = {
       api: () => http.get<Course[]>('/api/documents/courses'),
       delay: 160,
     })
+  },
+
+  /**
+   * 原始文件字节流。
+   *
+   * <p>阅读器做保真渲染用：PDF 交给 pdf.js、DOCX 交给 docx-preview，
+   * 都是拿原始文件自己画，不再经过后端的文本切块。
+   */
+  async rawBlob(id: number): Promise<Blob> {
+    if (DATA_SOURCE !== 'api') {
+      throw new Error('当前数据源没有原始文件')
+    }
+    return http.get<Blob>(`/api/documents/${id}/raw`, undefined, { responseType: 'blob' })
   },
 
   /** 单个文档详情 */

@@ -84,6 +84,8 @@ function isFormula(b: ContentBlock): b is Extract<ContentBlock, { kind: 'formula
     margin: 0 0 13px;
     text-indent: 2em;
     text-align: justify;
+    /* 后端切块时用 \n 分段，HTML 默认会把换行折叠成空格，段落就挤成一坨了 */
+    white-space: pre-wrap;
 
     &.is-hl {
       background: #fdf2c4;
