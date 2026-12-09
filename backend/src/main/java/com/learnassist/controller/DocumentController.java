@@ -20,6 +20,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.core.io.Resource;
+import org.springframework.http.ResponseEntity;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -70,6 +72,12 @@ public class DocumentController {
     @GetMapping("/{id}")
     public ApiResult<DocumentVO> get(@PathVariable Long id) {
         return ApiResult.ok(documentService.get(authService.currentUserId(), id));
+    }
+
+    @Operation(summary = "原始文件（阅读器保真渲染用）")
+    @GetMapping("/{id}/raw")
+    public ResponseEntity<Resource> raw(@PathVariable Long id) {
+        return documentService.raw(authService.currentUserId(), id);
     }
 
     @Operation(summary = "阅读器内容")
