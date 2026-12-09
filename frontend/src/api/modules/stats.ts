@@ -15,6 +15,31 @@ function daysOf(range: StatsRange): number {
   return 30
 }
 
+export interface UnderstandingPoint {
+  date: string
+  /** 当天给了多少次帮助 */
+  total: number
+  /** 用户反馈「这次想通了」的次数 */
+  helpful: number
+  /** 后续复习真的独立做对的次数 */
+  resolved: number
+  /** resolved / total */
+  resolvedRate: number
+  helpfulRate: number
+  l1: number
+  l2: number
+  l3: number
+}
+
+export interface UnderstandingData {
+  range: StatsRange
+  points: UnderstandingPoint[]
+  total: number
+  helpful: number
+  resolved: number
+  resolvedRate: number
+}
+
 export const statsApi = {
   /** 工作台/统计页的概览数字 */
   overview(range: StatsRange = '30d'): Promise<OverviewStats> {
@@ -39,6 +64,30 @@ export const statsApi = {
       }),
       empty: () => ({ totalMinutes: 0, averageMinutesPerDay: 0, byDay: [] }),
       api: () => http.get<StudyDuration>('/api/stats/duration', { range }),
+      delay: 200,
+    })
+  },
+
+  /** 理解度曲线：帮了之后真的学会了吗 */
+  understanding(range: StatsRange = '30d'): Promise<UnderstandingData> {
+    return pick<UnderstandingData>({
+      mock: () => ({
+        range,
+        points: [],
+        total: 0,
+        helpful: 0,
+        resolved: 0,
+        resolvedRate: 0,
+      }),
+      empty: () => ({
+        range,
+        points: [],
+        total: 0,
+        helpful: 0,
+        resolved: 0,
+        resolvedRate: 0,
+      }),
+      api: () => http.get<UnderstandingData>('/api/stats/understanding', { range }),
       delay: 200,
     })
   },

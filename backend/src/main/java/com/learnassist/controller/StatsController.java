@@ -32,6 +32,13 @@ public class StatsController {
         return ApiResult.ok(statsService.overview(authService.currentUserId(), range));
     }
 
+    @Operation(summary = "理解度曲线：帮了之后真的学会了吗")
+    @GetMapping("/understanding")
+    public ApiResult<Map<String, Object>> understanding(
+            @RequestParam(defaultValue = "30d") String range) {
+        return ApiResult.ok(statsService.understanding(authService.currentUserId(), range));
+    }
+
     @Operation(summary = "统计页完整数据")
     @GetMapping("/detail")
     public ApiResult<Map<String, Object>> detail(

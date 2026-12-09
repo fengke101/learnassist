@@ -30,12 +30,14 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class StatsServiceImpl implements StatsService {
 
-    private static final DateTimeFormatter MD = DateTimeFormatter.ofPattern("M/d");
+    /** 必须与 SQL 的 to_char(..., 'MM/DD') 保持一致的补零格式，否则 Map 取不到值 */
+    private static final DateTimeFormatter MD = DateTimeFormatter.ofPattern("MM/dd");
     private static final DateTimeFormatter WEEK = DateTimeFormatter.ofPattern("E");
 
     private final DocumentMapper documentMapper;
     private final MessageMapper messageMapper;
     private final ReviewItemMapper reviewItemMapper;
+    private final com.learnassist.mapper.HelpEventMapper helpEventMapper;
 
     @Override
     public Map<String, Object> overview(Long userId, String range) {
@@ -91,6 +93,58 @@ public class StatsServiceImpl implements StatsService {
         out.put("cost", cost);
         out.put("totalCost", totalCost.doubleValue());
         out.put("totalTokens", totalTokens);
+        return out;
+    }
+
+    @Override
+    public Map<String, Object> understanding(Long userId, String range) {
+        int days = daysOf(range);
+
+        List<Map<String, Object>> rows = helpEventMapper.dailyEffect(userId, days);
+
+        // 补零：没有干预的日期也要有点，曲线才连续
+        Map<String, Map<String, Object>> byDate = new java.util.HashMap<>();
+        for (var r : rows) {
+            byDate.put(String.valueOf(r.get("date")), r);
+        }
+
+        List<Map<String, Object>> points = new ArrayList<>();
+        LocalDate today = LocalDate.now();
+        for (int i = days - 1; i >= 0; i--) {
+            LocalDate d = today.minusDays(i);
+            String key = d.format(MD);
+            Map<String, Object> row = byDate.get(key);
+
+            int total = row == null ? 0 : ((Number) row.get("total")).intValue();
+            int helpful = row == null ? 0 : ((Number) row.get("helpful")).intValue();
+            int resolved = row == null ? 0 : ((Number) row.get("resolved")).intValue();
+
+            Map<String, Object> p = new LinkedHashMap<>();
+            p.put("date", key);
+            p.put("total", total);
+            p.put("helpful", helpful);
+            p.put("resolved", resolved);
+            // 独立复现率：帮过之后真的做对的比例
+            p.put("resolvedRate", total == 0 ? 0 : Math.round(resolved * 100.0 / total));
+            p.put("helpfulRate", total == 0 ? 0 : Math.round(helpful * 100.0 / total));
+            p.put("l1", row == null ? 0 : ((Number) row.get("l1")).intValue());
+            p.put("l2", row == null ? 0 : ((Number) row.get("l2")).intValue());
+            p.put("l3", row == null ? 0 : ((Number) row.get("l3")).intValue());
+            points.add(p);
+        }
+
+        Map<String, Object> summary = helpEventMapper.summary(userId);
+        int total = summary == null ? 0 : ((Number) summary.get("total")).intValue();
+        int helpful = summary == null ? 0 : ((Number) summary.get("helpful")).intValue();
+        int resolved = summary == null ? 0 : ((Number) summary.get("resolved")).intValue();
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("range", range);
+        out.put("points", points);
+        out.put("total", total);
+        out.put("helpful", helpful);
+        out.put("resolved", resolved);
+        out.put("resolvedRate", total == 0 ? 0 : Math.round(resolved * 100.0 / total));
         return out;
     }
 

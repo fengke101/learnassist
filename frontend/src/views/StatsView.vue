@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import LineChart from '@/components/charts/LineChart.vue'
-import { statsApi } from '@/api/modules/stats'
+import { statsApi, type UnderstandingData } from '@/api/modules/stats'
 import { conceptApi, type ConceptDoc, type ConceptStat } from '@/api/modules/concept'
 import { useAsync } from '@/composables/useAsync'
 import type { StatsDetail, StatsRange } from '@/types/models'
@@ -72,6 +72,31 @@ const metrics = computed(() => [
 ])
 
 const hasTrend = computed(() => detail.value.trend.length > 1)
+
+/* ---------------- 理解度曲线 ---------------- */
+const {
+  data: understanding,
+  loading: loadingUnderstanding,
+  reload: reloadUnderstanding,
+} = useAsync<UnderstandingData>(
+  () => statsApi.understanding(range.value),
+  { range: '30d', points: [], total: 0, helpful: 0, resolved: 0, resolvedRate: 0 },
+)
+
+watch(range, () => void reloadUnderstanding())
+
+/** 复用 LineChart：helpCount 当干预次数，independentRate 当独立复现率 */
+const understandingPoints = computed(() =>
+  understanding.value.points.map((p) => ({
+    date: p.date,
+    helpCount: p.total,
+    independentRate: p.resolvedRate,
+  })),
+)
+
+const hasUnderstanding = computed(() =>
+  understanding.value.points.some((p) => p.total > 0),
+)
 
 /* ---------------- 概念脉络 ---------------- */
 const {
@@ -237,6 +262,27 @@ function barHeight(cost: number): string {
           </div>
         </section>
       </div>
+
+      <!-- 理解度曲线 -->
+      <section class="card chart-card">
+        <div class="block__head">
+          <span class="block__title">理解度曲线</span>
+          <span class="block__sub block__sub--right">
+            累计干预 {{ understanding.total }} 次 · 独立复现率 {{ understanding.resolvedRate }}%
+          </span>
+        </div>
+
+        <div v-if="loadingUnderstanding" class="chart-skeleton" />
+        <LineChart v-else-if="hasUnderstanding" :points="understandingPoints" :height="220" />
+        <div v-else class="chart-empty">
+          <div class="chart-empty__ico"><AppIcon name="review" :size="22" /></div>
+          <div class="chart-empty__title">还没有可画的数据</div>
+          <div class="chart-empty__desc">
+            这张图回答的是「帮了之后真的学会了吗」，不是「帮了多少次」。<br />
+            它需要两个数据点：你对回答的<b>有用性反馈</b>，以及之后复习时<b>是否独立做对</b>。
+          </div>
+        </div>
+      </section>
 
       <!-- 概念脉络：同一术语在几份资料里出现过 -->
       <section class="card concept-card">
