@@ -1,6 +1,7 @@
 @use './variables.scss';
 @use './ui.scss';
 @use './sidebar.scss';
+@use './print.scss';
 
 * {
   box-sizing: border-box;
@@ -50,4 +51,3 @@ button {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--muted-2);
 }
-@use './print.scss';
