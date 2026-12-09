@@ -120,6 +120,22 @@ const helpLevelLocked = computed(
   () => activePreset.value != null && activePreset.value.helpLevel !== 'AUTO',
 )
 
+/** 帮助强度做成三段滑块：1=直接解答 2=给提示 3=引导思考 */
+const HELP_ORDER: HelpLevel[] = ['L1', 'L2', 'L3']
+const HELP_LABELS = ['直接解答', '给提示', '引导思考']
+const HELP_HINTS = [
+  '这次会把答案讲全',
+  '只给方向和检查点，剩下自己想',
+  '只反问，不给答案',
+]
+
+const helpLevelIndex = computed({
+  get: () => Math.max(1, HELP_ORDER.indexOf(helpLevel.value) + 1),
+  set: (v: number) => {
+    helpLevel.value = HELP_ORDER[Math.min(3, Math.max(1, v)) - 1]!
+  },
+})
+
 /* ---------------- 发送 ---------------- */
 const helpLevel = ref<HelpLevel>('L2')
 const sending = ref(false)
@@ -226,14 +242,20 @@ function openCitation(c: Citation) {
         </select>
       </div>
 
-      <div class="chat__mode">
-        <span>帮助强度</span>
-        <select v-model="helpLevel" class="sel" :disabled="helpLevelLocked"
-                :title="helpLevelLocked ? '当前预设已指定帮助强度' : ''">
-          <option value="L1">直接解答</option>
-          <option value="L2">给提示</option>
-          <option value="L3">引导思考</option>
-        </select>
+      <div class="help-slider" :class="{ 'is-locked': helpLevelLocked }"
+           :title="helpLevelLocked ? '当前预设已指定帮助强度，切换预设可恢复手动调节' : ''">
+        <span class="help-slider__cap">帮助强度</span>
+        <input
+          v-model.number="helpLevelIndex"
+          type="range"
+          min="1"
+          max="3"
+          step="1"
+          class="help-slider__range"
+          :disabled="helpLevelLocked"
+        />
+        <span class="help-slider__label">{{ HELP_LABELS[helpLevelIndex - 1] }}</span>
+        <span class="help-slider__hint">{{ HELP_HINTS[helpLevelIndex - 1] }}</span>
       </div>
     </div>
 
@@ -708,6 +730,77 @@ function openCitation(c: Citation) {
   }
   40% {
     opacity: 1;
+  }
+}
+
+/* ---- 帮助强度滑块（借鉴问道苏格：滑动即可调，不用点开下拉） ---- */
+.help-slider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 8px;
+  padding: 3px 10px 3px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 20px;
+  background: var(--card);
+
+  &__cap {
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  &__range {
+    width: 78px;
+    height: 4px;
+    -webkit-appearance: none;
+    appearance: none;
+    background: var(--sunken);
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+
+    &::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--primary);
+      border: 2px solid var(--card);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+      cursor: pointer;
+    }
+
+    &:disabled {
+      cursor: not-allowed;
+      opacity: 0.5;
+    }
+  }
+
+  &__label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--primary);
+    white-space: nowrap;
+    min-width: 48px;
+  }
+
+  &__hint {
+    font-size: 10.5px;
+    color: var(--muted-2);
+    white-space: nowrap;
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &.is-locked {
+    opacity: 0.65;
+
+    .help-slider__label {
+      color: var(--muted);
+    }
   }
 }
 </style>
