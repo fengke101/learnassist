@@ -1,6 +1,7 @@
 package com.learnassist.controller;
 
 import com.learnassist.common.result.ApiResult;
+import com.learnassist.model.dto.PresetPackage;
 import com.learnassist.model.dto.PresetSaveDTO;
 import com.learnassist.model.vo.PresetVO;
 import com.learnassist.service.AuthService;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -68,5 +70,32 @@ public class PresetController {
     @PostMapping("/{id}/clone")
     public ApiResult<PresetVO> clone(@PathVariable Long id) {
         return ApiResult.ok(presetService.clone(id, authService.currentUserId()));
+    }
+
+    /* ==================== 创意工坊 ==================== */
+
+    @Operation(summary = "工坊：已发布的预设包")
+    @GetMapping("/market")
+    public ApiResult<List<PresetVO>> market() {
+        return ApiResult.ok(presetService.market(authService.currentUserId()));
+    }
+
+    @Operation(summary = "导出一个预设为可分享的包")
+    @GetMapping("/{id}/export")
+    public ApiResult<PresetPackage> export(@PathVariable Long id) {
+        return ApiResult.ok(presetService.exportPackage(id, authService.currentUserId()));
+    }
+
+    @Operation(summary = "导入预设包")
+    @PostMapping("/import")
+    public ApiResult<PresetVO> importPackage(@RequestBody PresetPackage pkg) {
+        return ApiResult.ok(presetService.importPackage(pkg, authService.currentUserId()));
+    }
+
+    @Operation(summary = "发布 / 取消发布到工坊")
+    @PostMapping("/{id}/publish")
+    public ApiResult<PresetVO> publish(@PathVariable Long id,
+                                       @RequestParam(defaultValue = "true") boolean published) {
+        return ApiResult.ok(presetService.publish(id, published, authService.currentUserId()));
     }
 }

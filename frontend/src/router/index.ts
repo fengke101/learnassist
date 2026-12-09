@@ -23,6 +23,12 @@ export const routes: RouteRecordRaw[] = [
       { path: 'chat', name: 'chat', component: () => import('@/views/ChatView.vue'), meta: { title: 'AI 对话', bleed: true } },
       { path: 'review', name: 'review', component: () => import('@/views/ReviewView.vue'), meta: { title: '复习' } },
       { path: 'stats', name: 'stats', component: () => import('@/views/StatsView.vue'), meta: { title: '学习统计' } },
+      {
+        path: 'workshop',
+        name: 'workshop',
+        component: () => import('@/views/WorkshopView.vue'),
+        meta: { title: '创意工坊' },
+      },
       { path: 'settings', name: 'settings', component: () => import('@/views/SettingsView.vue'), meta: { title: '设置' } },
       {
         path: 'profile',

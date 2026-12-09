@@ -20,4 +20,16 @@ public class PresetVO {
     /** 预设提示词（角色与风格） */
     private String prompt;
     private Map<String, Object> params;
+
+    /* ---------- 创意工坊 ---------- */
+
+    private String author;
+    private String version;
+    /** 是否已发布到工坊 */
+    private Boolean published;
+    private Integer installCount;
+    /** 逗号分隔的标签 */
+    private String tags;
+    /** 是不是我自己的（工坊里用来决定显示「安装」还是「已拥有」） */
+    private Boolean mine;
 }

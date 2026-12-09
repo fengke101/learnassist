@@ -42,4 +42,20 @@ public class LlmPreset {
     private Boolean enabled;
 
     private OffsetDateTime createdAt;
+
+    /* ---------- 创意工坊 ---------- */
+
+    /** 作者，官方包写 LearnAssist 官方 */
+    private String author;
+
+    private String version;
+
+    /** 是否进入创意工坊可被他人安装 */
+    private Boolean published;
+
+    /** 被安装次数，工坊按它排序 */
+    private Integer installCount;
+
+    /** 逗号分隔的标签 */
+    private String tags;
 }

@@ -1,5 +1,6 @@
 package com.learnassist.service;
 
+import com.learnassist.model.dto.PresetPackage;
 import com.learnassist.model.dto.PresetSaveDTO;
 import com.learnassist.model.vo.PresetVO;
 
@@ -25,4 +26,18 @@ public interface PresetService {
 
     /** 把系统预设克隆成用户自己的，返回新预设 */
     PresetVO clone(Long id, Long userId);
+
+    /* ==================== 创意工坊 ==================== */
+
+    /** 已发布的预设包，按安装次数排序。mine 字段标出哪些是当前用户自己的 */
+    List<PresetVO> market(Long userId);
+
+    /** 导出一个预设为可分享的包 */
+    PresetPackage exportPackage(Long id, Long userId);
+
+    /** 导入一个包，落成当前用户自己的一份预设 */
+    PresetVO importPackage(PresetPackage pkg, Long userId);
+
+    /** 发布 / 取消发布自己的预设 */
+    PresetVO publish(Long id, boolean published, Long userId);
 }

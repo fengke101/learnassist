@@ -262,6 +262,7 @@ function buildExtraParams(): Record<string, string | number | boolean> {
 const {
   data: chatPresets,
   loading: loadingChatPresets,
+  error: presetError,
   reload: reloadPresets,
 } = useAsync<Preset[]>(() => presetApi.list(), [])
 
@@ -274,6 +275,10 @@ const presetForm = reactive({
   prompt: '',
   temperature: '' as string,
   maxTokens: '' as string,
+  /** 干预规则：相似度阈值，越低越早判定为反复追问 */
+  ruleThreshold: '' as string,
+  /** 干预规则：回看几轮用户发言 */
+  ruleWindow: '' as string,
 })
 const savingPreset = ref(false)
 
@@ -300,6 +305,8 @@ function startEditPreset(p: Preset) {
   presetForm.prompt = p.prompt ?? ''
   presetForm.temperature = String(p.params?.temperature ?? '')
   presetForm.maxTokens = String(p.params?.max_tokens ?? '')
+  presetForm.ruleThreshold = String(p.params?.['rules.repeatAsk.threshold'] ?? '')
+  presetForm.ruleWindow = String(p.params?.['rules.repeatAsk.window'] ?? '')
 }
 
 async function savePreset() {
@@ -313,6 +320,11 @@ async function savePreset() {
     const params: Record<string, unknown> = {}
     if (presetForm.temperature) params.temperature = Number(presetForm.temperature)
     if (presetForm.maxTokens) params.max_tokens = Number(presetForm.maxTokens)
+    // rules.* 由后端拦下来交给干预规则，不会混进模型请求参数
+    if (presetForm.ruleThreshold) {
+      params['rules.repeatAsk.threshold'] = Number(presetForm.ruleThreshold)
+    }
+    if (presetForm.ruleWindow) params['rules.repeatAsk.window'] = Number(presetForm.ruleWindow)
 
     await presetApi.update(editingPresetId.value, {
       name: presetForm.name.trim(),
@@ -356,6 +368,34 @@ async function removePreset(p: Preset) {
 
 function cancelEditPreset() {
   editingPresetId.value = null
+}
+
+/** 导成 .json 文件，别人在创意工坊里导入就能用 */
+async function exportPreset(p: Preset) {
+  try {
+    const pkg = await presetApi.exportPackage(p.id)
+    const blob = new Blob([JSON.stringify(pkg, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = (pkg.code || 'preset') + '.json'
+    a.click()
+    // 立刻 revoke 会让部分浏览器来不及取到内容
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    toast.success('已导出「' + p.name + '」，可以发给别人导入')
+  } catch (e) {
+    toast.error(errorText(e))
+  }
+}
+
+async function togglePublishPreset(p: Preset) {
+  try {
+    await presetApi.publish(p.id, !p.published)
+    toast.success(p.published ? '已从创意工坊撤下' : '已发布到创意工坊')
+    await reloadPresets()
+  } catch (e) {
+    toast.error(errorText(e))
+  }
 }
 
 const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', ASR: '语音' }
@@ -592,7 +632,10 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
       </div>
 
       <div class="guardrail">
-        <div class="guardrail__title">系统保护段（只读，任何预设都改不了）</div>
+        <div class="guardrail__title">
+          系统保护段（只读，任何预设都改不了）
+          <RouterLink to="/workshop" class="guardrail__link">去创意工坊挑一个 →</RouterLink>
+        </div>
         <div class="guardrail__list">
           <span v-for="g in GUARDRAIL_SAMPLE" :key="g">{{ g }}</span>
         </div>
@@ -600,6 +643,10 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
 
       <div class="presets">
         <div v-if="loadingChatPresets" class="preset-empty">正在加载…</div>
+        <div v-else-if="presetError" class="preset-empty preset-empty--err">
+          <span>{{ presetError }}</span>
+          <button class="btn btn--sm" @click="reloadPresets()">重试</button>
+        </div>
         <div v-else-if="!chatPresets.length" class="preset-empty">还没有预设</div>
 
         <div v-for="p in chatPresets" :key="p.id" class="preset-row">
@@ -607,6 +654,8 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
             <div class="preset-row__name">
               {{ p.name }}
               <span v-if="p.isSystem" class="tag">内置</span>
+              <span v-else-if="p.published" class="tag tag--live">已发布</span>
+              <span v-if="!p.isSystem && p.author" class="tag tag--muted">{{ p.author }}</span>
             </div>
             <div class="preset-row__meta">
               {{ HELP_LEVEL_OPTIONS.find((o) => o.value === p.helpLevel)?.label ?? p.helpLevel }}
@@ -616,6 +665,10 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
           <div class="preset-row__actions">
             <button v-if="p.editable" class="btn btn--sm" @click="startEditPreset(p)">编辑</button>
             <button v-else class="btn btn--sm" @click="clonePreset(p)">复制并编辑</button>
+            <button class="btn btn--sm" @click="exportPreset(p)">导出</button>
+            <button v-if="p.editable" class="btn btn--sm" @click="togglePublishPreset(p)">
+              {{ p.published ? '撤下' : '发布' }}
+            </button>
             <button v-if="p.editable" class="btn btn--sm" @click="removePreset(p)">删除</button>
           </div>
         </div>
@@ -668,6 +721,20 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
               <input v-model="presetForm.maxTokens" class="input" placeholder="1024" />
             </label>
           </div>
+
+          <div class="preset-form__row">
+            <label class="field">
+              <span>重复提问阈值</span>
+              <input v-model="presetForm.ruleThreshold" class="input" placeholder="0.6" />
+            </label>
+            <label class="field">
+              <span>回看轮数</span>
+              <input v-model="presetForm.ruleWindow" class="input" placeholder="4" />
+            </label>
+          </div>
+          <small class="hint">
+            阈值越低越早判定为「反复追问」，于是更早把帮助降成提示。留空用默认值 0.6 / 4。
+          </small>
 
           <div class="preset-form__actions">
             <button class="btn btn--primary" :disabled="savingPreset" @click="savePreset">
@@ -1224,6 +1291,29 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
   background: var(--primary-soft);
   color: var(--primary);
   font-weight: 500;
+
+  &--live {
+    background: var(--green-soft, #e3f0e5);
+    color: var(--green, #2f7d46);
+  }
+
+  &--muted {
+    background: var(--sunken);
+    color: var(--muted-2);
+    font-weight: 400;
+  }
+}
+
+.guardrail__link {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--primary);
+  text-decoration: none;
+  white-space: nowrap;
+
+  &:hover {
+    text-decoration: underline;
+  }
 }
 
 .preset-empty {
@@ -1231,6 +1321,14 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
   font-size: 11.5px;
   color: var(--muted-2);
   text-align: center;
+
+  &--err {
+    color: var(--danger, #a8352e);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
 }
 
 .preset-form {

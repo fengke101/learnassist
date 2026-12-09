@@ -15,6 +15,7 @@ const items: RailItem[] = [
   { label: '对话', icon: 'chat', to: '/chat', match: 'chat' },
   { label: '复习', icon: 'review', to: '/review', match: 'review' },
   { label: '统计', icon: 'stats', to: '/stats', match: 'stats' },
+  { label: '工坊', icon: 'palette', to: '/workshop', match: 'workshop' },
   { label: '设置', icon: 'settings', to: '/settings', match: 'settings' },
 ]
 
