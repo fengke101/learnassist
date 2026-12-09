@@ -54,6 +54,14 @@ public class PipelineContext {
     /** 预设里用户写的提示词（角色与风格），不含保护段 */
     private String presetPrompt;
 
+    /**
+     * 干预规则参数，来自预设里 rules. 前缀的那些项。
+     *
+     * <p>比如 repeatAsk.threshold = 0.5 会让「反复问同一件事」更早被识别。
+     * 空 map 表示这套预设没有调规则，用规则自带的默认值。
+     */
+    private java.util.Map<String, Object> ruleParams = java.util.Map.of();
+
     /** 预设名称，用于 help_event 的 reason */
     private String presetName;
 

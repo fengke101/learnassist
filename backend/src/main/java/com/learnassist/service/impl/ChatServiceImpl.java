@@ -286,10 +286,23 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
             return;
         }
 
-        Map<String, Object> presetParams = items.stream().collect(
+        Map<String, Object> all = items.stream().collect(
                 java.util.stream.Collectors.toMap(
                         LlmPresetItem::getParamCode,
                         i -> coerce(i.getValueText()), (a, b) -> a));
+
+        // rules.* 是给干预规则看的，不能混进模型请求参数——
+        // 未知参数有的厂商直接 400，有的静默忽略，都是坑
+        Map<String, Object> presetParams = new java.util.LinkedHashMap<>();
+        Map<String, Object> ruleParams = new java.util.LinkedHashMap<>();
+        all.forEach((k, v) -> {
+            if (k.startsWith("rules.")) {
+                ruleParams.put(k.substring("rules.".length()), v);
+            } else {
+                presetParams.put(k, v);
+            }
+        });
+        ctx.setRuleParams(ruleParams);
 
         ResolvedEndpoint base = ctx.getEndpoint();
         Map<String, Object> merged = com.learnassist.support.llm.ParamMerger
