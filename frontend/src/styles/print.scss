@@ -1,0 +1,59 @@
+/**
+ * 打印样式。用于「导出 PDF 报告」——浏览器打印成 PDF，零依赖。
+ *
+ * <p>思路：只留主内容区，把导航、AI 面板、任务栏、按钮全藏掉，
+ * 并强制白底黑字（不管当前是什么主题）。
+ */
+@media print {
+  /* 隐藏所有交互元素 */
+  .topbar,
+  .rail,
+  .sidebar,
+  .ai,
+  .taskbar,
+  .page-head__actions,
+  .btn,
+  .seg {
+    display: none !important;
+  }
+
+  /* 布局塌成单列 */
+  .layout {
+    display: block !important;
+    height: auto !important;
+  }
+
+  .layout__main {
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  /* 强制白底黑字，不跟随主题 */
+  html,
+  body {
+    background: #fff !important;
+    color: #111 !important;
+  }
+
+  .card {
+    border: 1px solid #ddd !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+    margin-bottom: 12px;
+  }
+
+  /* 链接打印出来没有意义，去掉下划线 */
+  a {
+    text-decoration: none !important;
+    color: inherit !important;
+  }
+
+  /* 页头加一行标题，让打印稿知道是什么 */
+  .page-head__title {
+    font-size: 18px !important;
+  }
+
+  @page {
+    margin: 16mm;
+  }
+}

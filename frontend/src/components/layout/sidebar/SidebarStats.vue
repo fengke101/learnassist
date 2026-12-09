@@ -46,7 +46,10 @@ const exporting = ref(false)
 
 async function onExport(kind: 'pdf' | 'csv') {
   if (kind === 'pdf') {
-    toast.info('PDF 报告待实现，先用 CSV')
+    // 用浏览器打印成 PDF：零依赖，且能保留图表与排版的真实效果
+    toast.info('在打印对话框里选「另存为 PDF」')
+    await new Promise((r) => setTimeout(r, 300))
+    window.print()
     return
   }
   if (exporting.value) return
