@@ -19,6 +19,16 @@ export default defineConfig(({ mode }) => {
         '/api': {
           target: env.VITE_PROXY_TARGET || 'http://localhost:9090',
           changeOrigin: true,
+          // SSE 必须禁用压缩：http-proxy 在 gzip 下会缓冲整个响应，
+          // 流式就变成了「等全部生成完再一次性吐出」，打字机效果全没了
+          configure: (proxy) => {
+            proxy.on('proxyReq', (proxyReq) => {
+              proxyReq.setHeader('Accept-Encoding', 'identity')
+            })
+            proxy.on('proxyRes', (proxyRes) => {
+              proxyRes.headers['cache-control'] = 'no-cache, no-transform'
+            })
+          },
         },
       },
       watch: {

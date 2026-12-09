@@ -1,4 +1,5 @@
 import { http } from '../client'
+import { postStream } from '../sse'
 import { DATA_SOURCE, mockDelay, pick } from '../config'
 import { MOCK_CONVERSATIONS, MOCK_MESSAGES } from '../mock/data'
 import type { ChatMessage, Conversation, HelpLevel } from '@/types/models'
@@ -49,6 +50,50 @@ export const conversationApi = {
         }),
       delay: 700,
     })
+  },
+
+  /**
+   * 流式发送。逐段回调 onDelta，done 事件返回完整消息。
+   *
+   * <p>mock / empty 模式没有流，直接走同步接口并把结果一次性回调。
+   */
+  async sendStream(
+    conversationId: number,
+    content: string,
+    helpLevel: HelpLevel | undefined,
+    presetId: number | null | undefined,
+    onDelta: (text: string) => void,
+  ): Promise<ChatMessage> {
+    if (DATA_SOURCE !== 'api') {
+      const msg = await conversationApi.send(conversationId, content, helpLevel, presetId)
+      onDelta(msg.content)
+      return msg
+    }
+
+    let done: ChatMessage | null = null
+    let streamError = ''
+
+    await postStream(
+      `/api/conversations/${conversationId}/messages/stream`,
+      { content, helpLevel, presetId },
+      {
+        onDelta,
+        onDone: (payload) => {
+          done = payload as ChatMessage
+        },
+        onError: (m) => {
+          streamError = m
+        },
+      },
+    )
+
+    if (streamError) {
+      throw new Error(streamError)
+    }
+    if (!done) {
+      throw new Error('流式结束但没有收到完整消息')
+    }
+    return done
   },
 
   async create(title?: string): Promise<Conversation> {

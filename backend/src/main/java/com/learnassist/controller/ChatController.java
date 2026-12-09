@@ -72,11 +72,15 @@ public class ChatController {
     public SseEmitter sendStream(@PathVariable Long id, @Valid @RequestBody SendMessageDTO dto) {
         SseEmitter emitter = new SseEmitter(180_000L);
 
+        // 必须在主线程取 userId：Sa-Token 的登录态存在 ThreadLocal 里，
+        // 下面的 worker 是新线程，在那里调 StpUtil 会拿不到登录态
+        Long userId = authService.currentUserId();
+
         // 管线是同步跑的，放到单独线程避免占住 Tomcat 工作线程
         Thread worker = new Thread(() -> {
             try {
                 ChatMessageVO vo = chatService.sendStream(id, dto.getContent(), dto.getHelpLevel(),
-                        dto.getPresetId(), authService.currentUserId(), delta -> {
+                        dto.getPresetId(), userId, delta -> {
                             try {
                                 emitter.send(SseEmitter.event().name("delta").data(delta));
                             } catch (IOException e) {
