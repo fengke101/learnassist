@@ -12,6 +12,9 @@
  *   event:done
  *   data:{"id":1,...}
  * </pre>
+ *
+ * <p>跨域由后端 Sa-Token 的 CORS 过滤器统一处理，开发环境默认走 Vite 同源代理，
+ * 所以这里不需要单独的 base。真遇到代理把流缓冲掉的环境，再用 VITE_SSE_BASE 直连。
  */
 
 export interface SseHandlers {
@@ -24,18 +27,8 @@ export interface SseHandlers {
 }
 
 const TOKEN_KEY = 'la-token'
-
-/**
- * SSE 请求的 base。
- *
- * <p>为什么单独一个变量：Vite 开发代理会把 SSE 响应截断成单个 chunk
- * （实测 234 字节后流就结束），流式变成「等全部生成完再一次性吐出」。
- * 所以流式请求绕开代理直连后端，普通请求仍走代理。
- * 后端 CORS 允许 http://localhost:*，直连没问题。
- *
- * <p>生产环境留空，走同源。
- */
 const SSE_BASE = import.meta.env.VITE_SSE_BASE ?? ''
+const TIMEOUT_MS = Number(import.meta.env.VITE_SSE_TIMEOUT ?? 120000)
 
 /**
  * 发起一次流式请求。
@@ -48,81 +41,104 @@ export async function postStream(
   handlers: SseHandlers = {},
 ): Promise<string> {
   const token = localStorage.getItem(TOKEN_KEY) ?? ''
-
   const fullUrl = SSE_BASE ? SSE_BASE + url : url
-  const resp = await fetch(fullUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'text/event-stream',
-      ...(token ? { [TOKEN_KEY]: token } : {}),
-    },
-    body: JSON.stringify(body),
-  })
+
+  // 后端 SseEmitter 保活 3 分钟，前端先一步掐断，避免用户对着空白等
+  const ac = new AbortController()
+  const timer = setTimeout(() => ac.abort(), TIMEOUT_MS)
+
+  let resp: Response
+  try {
+    resp = await fetch(fullUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+        ...(token ? { [TOKEN_KEY]: token } : {}),
+      },
+      body: JSON.stringify(body),
+      signal: ac.signal,
+    })
+  } catch (e) {
+    clearTimeout(timer)
+    if (ac.signal.aborted) {
+      throw new Error(`生成超时（超过 ${Math.round(TIMEOUT_MS / 1000)} 秒），请稍后重试`)
+    }
+    throw e
+  }
 
   if (!resp.ok || !resp.body) {
-    throw new Error(`流式请求失败：HTTP ${resp.status}`)
+    clearTimeout(timer)
+    throw new Error(await describeFailure(resp))
   }
 
   const reader = resp.body.getReader()
   const decoder = new TextDecoder('utf-8')
   let buffer = ''
   let full = ''
-  let chunks = 0
-  let frames = 0
 
-  console.log('[sse] 连接建立', fullUrl, resp.status, resp.headers.get('content-type'))
+  try {
+    // 逐块读，按空行切帧
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
 
-  // 逐块读，按空行切帧
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) {
-      console.log('[sse] 流结束 chunks=' + chunks + ' frames=' + frames + ' len=' + full.length)
-      break
-    }
+      buffer += decoder.decode(value, { stream: true })
 
-    chunks++
-    buffer += decoder.decode(value, { stream: true })
-    if (chunks <= 3) {
-      console.log('[sse] chunk#' + chunks + ' 收到 ' + value.length + ' 字节，buffer=' + buffer.length)
-    }
+      // Spring 的 SseEmitter 可能用 \r\n，浏览器原生 EventSource 两种都认，
+      // 自己解析就必须都兼容
+      let m: RegExpMatchArray | null
+      while ((m = buffer.match(/\r?\n\r?\n/)) !== null) {
+        const frame = buffer.slice(0, m.index)
+        buffer = buffer.slice((m.index ?? 0) + m[0].length)
 
-    // Spring 的 SseEmitter 可能用 \r\n，浏览器原生 EventSource 两种都认，
-    // 自己解析就必须都兼容
-    let sep = -1
-    let sepLen = 2
-    while ((sep = buffer.search(/\r?\n\r?\n/)) >= 0) {
-      const m = buffer.match(/\r?\n\r?\n/)
-      sepLen = m ? m[0].length : 2
-      const frame = buffer.slice(0, sep)
-      buffer = buffer.slice(sep + sepLen)
-      const parsed = parseFrame(frame)
-      if (!parsed) {
-        console.log('[sse] 丢弃空帧:', JSON.stringify(frame.slice(0, 80)))
-        continue
-      }
-      frames++
-      if (frames <= 3) {
-        console.log('[sse] 帧#' + frames + ' event=' + parsed.event + ' data=' + JSON.stringify(parsed.data.slice(0, 60)))
-      }
+        const parsed = parseFrame(frame)
+        if (!parsed) continue
 
-      if (parsed.event === 'delta') {
-        full += parsed.data
-        handlers.onDelta?.(parsed.data)
-      } else if (parsed.event === 'done') {
-        try {
-          handlers.onDone?.(JSON.parse(parsed.data))
-        } catch {
-          handlers.onDone?.(parsed.data)
+        if (parsed.event === 'delta') {
+          full += parsed.data
+          handlers.onDelta?.(parsed.data)
+        } else if (parsed.event === 'done') {
+          try {
+            handlers.onDone?.(JSON.parse(parsed.data))
+          } catch {
+            handlers.onDone?.(parsed.data)
+          }
+        } else if (parsed.event === 'error') {
+          handlers.onError?.(parsed.data)
+          throw new Error(parsed.data || '生成失败')
         }
-      } else if (parsed.event === 'error') {
-        handlers.onError?.(parsed.data)
-        throw new Error(parsed.data || '生成失败')
       }
     }
+  } finally {
+    clearTimeout(timer)
   }
 
   return full
+}
+
+/** 把失败响应翻译成一句用户能看懂的话 */
+async function describeFailure(resp: Response): Promise<string> {
+  if (resp.status === 401) {
+    return '登录已过期，请重新登录'
+  }
+
+  let detail = ''
+  try {
+    const text = await resp.text()
+    if (text) {
+      try {
+        const json = JSON.parse(text) as { message?: string; error?: string }
+        detail = json.message ?? json.error ?? ''
+      } catch {
+        detail = text.slice(0, 120)
+      }
+    }
+  } catch {
+    // 读不出 body 就只报状态码
+  }
+
+  return detail ? `流式请求失败：${detail}` : `流式请求失败：HTTP ${resp.status}`
 }
 
 /** 解析一帧：event 行 + 若干 data 行 */

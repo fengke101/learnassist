@@ -141,6 +141,20 @@ const helpLevel = ref<HelpLevel>('L2')
 const sending = ref(false)
 const bodyRef = ref<HTMLElement | null>(null)
 
+/**
+ * 输出方式：流式逐字出，整段等生成完再一次性显示。
+ *
+ * <p>默认流式——长回答干等十几秒是实打实的体验损失。但流式依赖 SSE 通道，
+ * 遇到代理或网络把流掐断的环境，用户可以自己切回整段，而不是干看着失败。
+ */
+const STREAM_KEY = 'la-stream-mode'
+const streamMode = ref(localStorage.getItem(STREAM_KEY) !== 'off')
+
+function setStreamMode(on: boolean) {
+  streamMode.value = on
+  localStorage.setItem(STREAM_KEY, on ? 'on' : 'off')
+}
+
 const displayMessages = computed<ChatMessage[]>(() => [...messages.value, ...localMessages.value])
 const showWelcome = computed(
   () => !loadingMessages.value && !messagesError.value && displayMessages.value.length === 0,
@@ -186,13 +200,61 @@ async function onSend() {
   scrollToBottom()
 
   try {
-    const reply = await conversationApi.send(cid, content, helpLevel.value, presetId.value)
-    localMessages.value.push(reply)
+    if (streamMode.value) {
+      await sendWithStream(cid, content)
+    } else {
+      const reply = await conversationApi.send(cid, content, helpLevel.value, presetId.value)
+      localMessages.value.push(reply)
+    }
     scrollToBottom()
   } catch (e) {
     toast.error(errorText(e))
   } finally {
     sending.value = false
+  }
+}
+
+/**
+ * 流式发送：先插一条空助手消息，逐段往里追加，收到 done 再换成落库后的真实消息。
+ *
+ * <p>每段都要从数组里取回代理对象再改——直接改 push 进去的那个原始对象
+ * 不会触发 Vue 的响应式更新，气泡会一直是空的。
+ */
+async function sendWithStream(cid: number, content: string) {
+  localMessages.value.push({
+    id: -Date.now(),
+    role: 'ASSISTANT',
+    content: '',
+    helpLevel: helpLevel.value,
+    citations: [],
+    createdAt: new Date().toISOString(),
+  })
+  const idx = localMessages.value.length - 1
+  scrollToBottom()
+
+  try {
+    const reply = await conversationApi.sendStream(
+      cid,
+      content,
+      helpLevel.value,
+      presetId.value,
+      (delta) => {
+        const target = localMessages.value[idx]
+        if (!target) return
+        target.content += delta
+        scrollToBottom()
+      },
+    )
+    localMessages.value.splice(idx, 1, reply)
+  } catch (e) {
+    // 已经吐了一半就留着并标注中断，比整条消失更诚实
+    const target = localMessages.value[idx]
+    if (target?.content) {
+      target.content += '\n\n（生成中断）'
+    } else {
+      localMessages.value.splice(idx, 1)
+    }
+    throw e
   }
 }
 
@@ -300,7 +362,8 @@ function openCitation(c: Citation) {
               <span v-if="m.helpReason" class="msg__reason">{{ m.helpReason }}</span>
             </div>
 
-            <div class="msg__bubble">{{ m.content }}</div>
+            <div v-if="m.content" class="msg__bubble">{{ m.content }}</div>
+            <div v-else class="msg__bubble msg__bubble--typing"><i /><i /><i /></div>
 
             <div v-if="m.citations.length" class="msg__chips">
               <button
@@ -316,7 +379,10 @@ function openCitation(c: Citation) {
 
             <div v-if="m.tokenIn != null" class="msg__meta">{{ formatUsage(m) }}</div>
 
-            <div v-if="m.role === 'ASSISTANT' && m.helpLevel === 'L2'" class="msg__fb">
+            <div
+              v-if="m.role === 'ASSISTANT' && m.helpLevel === 'L2' && m.id > 0"
+              class="msg__fb"
+            >
               <template v-if="!feedbacked.includes(m.id)">
                 <button class="btn btn--sm" @click="onFeedback(m, true)">这次我独立想通了 ✓</button>
                 <button class="btn btn--sm" @click="onFeedback(m, false)">还是没懂，详细讲讲</button>
@@ -325,7 +391,7 @@ function openCitation(c: Citation) {
             </div>
           </div>
 
-          <div v-if="sending" class="msg msg--assistant">
+          <div v-if="sending && !streamMode" class="msg msg--assistant">
             <div class="msg__bubble msg__bubble--typing"><i /><i /><i /></div>
           </div>
         </template>
@@ -349,6 +415,15 @@ function openCitation(c: Citation) {
               <AppIcon name="spark" :size="12" />提示
             </button>
             <span class="composer__hint">帮助强度会随你的学习状态自动调节</span>
+            <div
+              class="seg"
+              :title="
+                streamMode ? '边生成边显示，首字更快' : '等整段生成完再显示，网络不稳时更保险'
+              "
+            >
+              <button :class="{ 'is-on': streamMode }" @click="setStreamMode(true)">流式</button>
+              <button :class="{ 'is-on': !streamMode }" @click="setStreamMode(false)">整段</button>
+            </div>
             <button class="composer__send" :disabled="!draft.trim() || sending" @click="onSend">
               <AppIcon name="send" :size="14" />
             </button>
@@ -684,6 +759,41 @@ function openCitation(c: Citation) {
 }
 
 /* ---- 新增交互元素的样式 ---- */
+/* 输出方式切换：两个小按钮拼成一段，当前生效的一侧浮起来 */
+.seg {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--sunken);
+
+  button {
+    padding: 3px 8px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    font-family: inherit;
+    font-size: 10.5px;
+    line-height: 1.4;
+    color: var(--muted);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: 0.14s;
+
+    &:hover {
+      color: var(--text);
+    }
+
+    &.is-on {
+      background: var(--card);
+      color: var(--primary);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.07);
+    }
+  }
+}
+
 .chip--static {
   cursor: default;
 }
