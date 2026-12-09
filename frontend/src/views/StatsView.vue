@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import LineChart from '@/components/charts/LineChart.vue'
 import { statsApi } from '@/api/modules/stats'
+import { conceptApi, type ConceptDoc, type ConceptStat } from '@/api/modules/concept'
 import { useAsync } from '@/composables/useAsync'
 import type { StatsDetail, StatsRange } from '@/types/models'
 
@@ -12,6 +14,7 @@ const ranges: { key: StatsRange; label: string }[] = [
   { key: 'all', label: '全部' },
 ]
 
+const router = useRouter()
 const range = ref<StatsRange>('30d')
 
 const {
@@ -69,6 +72,34 @@ const metrics = computed(() => [
 ])
 
 const hasTrend = computed(() => detail.value.trend.length > 1)
+
+/* ---------------- 概念脉络 ---------------- */
+const {
+  data: concepts,
+  loading: loadingConcepts,
+} = useAsync<ConceptStat[]>(() => conceptApi.list(24), [])
+
+/** 展开中的概念及其相关文档 */
+const openedConcept = ref<string | null>(null)
+const conceptDocs = ref<ConceptDoc[]>([])
+const loadingDocs = ref(false)
+
+async function toggleConcept(c: ConceptStat) {
+  if (openedConcept.value === c.concept) {
+    openedConcept.value = null
+    conceptDocs.value = []
+    return
+  }
+  openedConcept.value = c.concept
+  loadingDocs.value = true
+  try {
+    conceptDocs.value = await conceptApi.documents(c.concept)
+  } catch {
+    conceptDocs.value = []
+  } finally {
+    loadingDocs.value = false
+  }
+}
 
 /** 柱状图最大高度基准 */
 const maxCost = computed(() => Math.max(0.01, ...detail.value.cost.map((c) => c.cost)))
@@ -206,6 +237,37 @@ function barHeight(cost: number): string {
           </div>
         </section>
       </div>
+
+      <!-- 概念脉络：同一术语在几份资料里出现过 -->
+      <section class="card concept-card">
+        <div class="block__head">
+          <span class="block__title">概念脉络</span>
+          <span class="block__sub">同一术语出现在几份资料里 · 点击展开</span>
+        </div>
+
+        <div v-if="loadingConcepts" class="concept-empty">正在统计…</div>
+        <div v-else-if="!concepts.length" class="concept-empty">
+          还没有可统计的概念。上传资料并解析后，系统会自动抽取术语。
+        </div>
+
+        <div v-else class="concepts">
+          <div v-for="c in concepts" :key="c.concept" class="concept">
+            <button class="concept__row" :class="{ 'is-open': openedConcept === c.concept }"
+                    @click="toggleConcept(c)">
+              <span class="concept__name">{{ c.concept }}</span>
+              <span class="concept__count">{{ c.docCount }} 份</span>
+            </button>
+            <div v-if="openedConcept === c.concept" class="concept__docs">
+              <div v-if="loadingDocs" class="concept__doc">加载中…</div>
+              <button v-for="d in conceptDocs" :key="d.docId" class="concept__doc"
+                      @click="router.push(`/docs/${d.docId}` + (d.firstPage ? `?page=${d.firstPage}` : ''))">
+                {{ d.docTitle }}<span v-if="d.firstPage"> · p.{{ d.firstPage }}</span>
+              </button>
+              <div v-if="!loadingDocs && !conceptDocs.length" class="concept__doc">没有关联文档</div>
+            </div>
+          </div>
+        </div>
+      </section>
     </template>
   </div>
 </template>
@@ -546,6 +608,92 @@ function barHeight(cost: number): string {
   }
   100% {
     background-position: -200% 0;
+  }
+}
+
+/* ---- 概念脉络 ---- */
+.concept-card {
+  margin-top: 16px;
+}
+
+.concept-empty {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--muted-2);
+  line-height: 1.8;
+}
+
+.concepts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 1px;
+  background: var(--line);
+}
+
+.concept {
+  background: var(--card);
+
+  &__row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 9px 13px;
+    border: none;
+    background: none;
+    font-family: inherit;
+    cursor: pointer;
+    text-align: left;
+
+    &:hover {
+      background: var(--hover-bg);
+    }
+
+    &.is-open {
+      background: var(--primary-soft);
+    }
+  }
+
+  &__name {
+    flex: 1;
+    font-size: 12.5px;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__count {
+    font-size: 10.5px;
+    color: var(--muted);
+    flex: 0 0 auto;
+  }
+
+  &__docs {
+    padding: 2px 0 8px;
+    background: var(--head-bg);
+  }
+
+  &__doc {
+    display: block;
+    width: 100%;
+    padding: 5px 13px 5px 24px;
+    border: none;
+    background: none;
+    font-family: inherit;
+    font-size: 11px;
+    color: var(--text-2);
+    text-align: left;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    &:hover {
+      color: var(--primary);
+      background: var(--hover-bg);
+    }
   }
 }
 </style>
