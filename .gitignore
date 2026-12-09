@@ -10,6 +10,8 @@ frontend/.env.*.local
 backend/target/
 backend/.mvn/wrapper/maven-wrapper.jar
 *.class
+# 用户上传的课件属于运行时数据，含真实文档内容，不入库
+backend/data/
 
 # ===== IDE =====
 .idea/
