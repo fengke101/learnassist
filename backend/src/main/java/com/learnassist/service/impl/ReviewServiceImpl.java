@@ -126,7 +126,7 @@ public class ReviewServiceImpl implements ReviewService {
 
         // 回填 help_event.resolved_independently：
         // 这条曲线要的就是「用完帮助后是否真的独立做对」
-        markIndependently(userId, itemId, correct);
+        markIndependently(userId, item, correct);
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("correct", correct);
@@ -184,20 +184,26 @@ public class ReviewServiceImpl implements ReviewService {
         return created;
     }
 
-    /** 把最近一条针对该知识点的干预事件标成"已独立做对" */
-    private void markIndependently(Long userId, Long itemId, boolean correct) {
-        HelpEvent event = helpEventMapper.selectOne(Wrappers.<HelpEvent>lambdaQuery()
-                .eq(HelpEvent::getUserId, userId)
-                .eq(HelpEvent::getReviewItemId, itemId)
-                .orderByDesc(HelpEvent::getId)
-                .last("limit 1"));
-        if (event == null) {
+    /**
+     * 回填「这次帮助之后，学生是否真的独立做对了」。
+     *
+     * <p>这是理解度曲线的第二个数据点。路径是
+     * review_item.chunk_id → message_citation → message → help_event，
+     * 也就是找到「这个知识点当初是被哪次回答帮助过的」。
+     *
+     * <p>找不到就跳过——不能因为缺一条关联就让答题失败。
+     */
+    private void markIndependently(Long userId, ReviewItem item, boolean correct) {
+        Long eventId = helpEventMapper.findEventForReview(userId, item.getChunkId());
+        if (eventId == null) {
+            log.debug("复习项 #{} 没有关联到干预事件，跳过回填", item.getId());
             return;
         }
         HelpEvent patch = new HelpEvent();
-        patch.setId(event.getId());
+        patch.setId(eventId);
         patch.setResolvedIndependently(correct);
         helpEventMapper.updateById(patch);
+        log.debug("干预事件 #{} 标记独立复现={}", eventId, correct);
     }
 
     private ReviewItem getOwned(Long userId, Long itemId) {
