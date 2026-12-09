@@ -36,6 +36,9 @@ public class DocumentChunk {
 
     private Integer tokenCount;
 
+    /** 自动抽取的概念标签，逗号分隔 */
+    private String concepts;
+
     /** PENDING / APPROVED / REJECTED */
     private String reviewState;
 

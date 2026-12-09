@@ -8,6 +8,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
 import java.util.List;
+import java.util.Map;
 
 @Mapper
 public interface DocumentChunkMapper extends BaseMapper<DocumentChunk> {
@@ -78,4 +79,42 @@ public interface DocumentChunkMapper extends BaseMapper<DocumentChunk> {
                                       @Param("vec") String vec,
                                       @Param("modelKey") String modelKey,
                                       @Param("limit") int limit);
+
+    /**
+     * 概念 → 文档的跨文档关联。
+     *
+     * <p>把逗号分隔的 concepts 拆成行再聚合，得到「这个术语在几份资料里出现过」。
+     * 这是知识脉络的雏形：同一概念在不同课程里的表述差异，靠它能发现。
+     */
+    @Select("""
+            SELECT trim(c) AS concept,
+                   count(DISTINCT ch.document_id) AS doc_count
+            FROM document_chunk ch
+            JOIN document d ON d.id = ch.document_id
+            CROSS JOIN LATERAL unnest(string_to_array(ch.concepts, ',')) AS c
+            WHERE d.user_id = #{userId}
+              AND d.status = 'READY'
+              AND ch.concepts IS NOT NULL
+              AND trim(c) <> ''
+            GROUP BY trim(c)
+            ORDER BY doc_count DESC, concept
+            LIMIT #{limit}
+            """)
+    List<Map<String, Object>> conceptStats(@Param("userId") Long userId,
+                                           @Param("limit") int limit);
+
+    /** 某概念出现在哪些文档 */
+    @Select("""
+            SELECT DISTINCT d.id AS "docId", d.title AS "docTitle",
+                   min(ch.page_no) AS "firstPage"
+            FROM document_chunk ch
+            JOIN document d ON d.id = ch.document_id
+            WHERE d.user_id = #{userId}
+              AND d.status = 'READY'
+              AND ch.concepts LIKE CONCAT('%', #{concept}, '%')
+            GROUP BY d.id, d.title
+            ORDER BY d.id
+            """)
+    List<Map<String, Object>> conceptDocs(@Param("userId") Long userId,
+                                          @Param("concept") String concept);
 }

@@ -36,6 +36,7 @@ public class ParseWorker {
     private final IngestTaskMapper taskMapper;
     private final LocalFileStorage storage;
     private final ChunkSplitter splitter;
+    private final com.learnassist.support.doc.ConceptExtractor conceptExtractor;
     private final List<DocumentParser> parsers;
 
     @Async("ingestExecutor")
@@ -74,6 +75,7 @@ public class ParseWorker {
                 chunk.setContent(d.content());
                 chunk.setPageNo(d.pageNo());
                 chunk.setTokenCount(d.tokenCount());
+                chunk.setConcepts(conceptExtractor.extract(d.content()));
                 chunk.setReviewState("APPROVED");
                 chunk.setCreatedAt(OffsetDateTime.now());
                 chunkMapper.insert(chunk);

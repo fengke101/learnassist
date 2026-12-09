@@ -47,6 +47,7 @@ public class MiscController {
     private final CourseMapper courseMapper;
     private final DocumentMapper documentMapper;
     private final MessageMapper messageMapper;
+    private final com.learnassist.mapper.DocumentChunkMapper chunkMapper;
     private final AuthService authService;
 
     /* ==================== 待办 ==================== */
@@ -215,6 +216,36 @@ public class MiscController {
         }
         String one = s.replaceAll("\\s+", " ");
         return one.length() <= 40 ? one : one.substring(0, 40) + "…";
+    }
+
+    /* ==================== 概念脉络 ==================== */
+
+    @Operation(summary = "概念脉络：术语出现在几份资料里")
+    @GetMapping("/api/concepts")
+    public ApiResult<List<Map<String, Object>>> concepts(
+            @RequestParam(defaultValue = "40") int limit) {
+        Long uid = authService.currentUserId();
+        var rows = chunkMapper.conceptStats(uid, Math.max(1, Math.min(limit, 200)));
+        return ApiResult.ok(rows.stream().map(r -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("concept", r.get("concept"));
+            m.put("docCount", ((Number) r.get("doc_count")).intValue());
+            return m;
+        }).toList());
+    }
+
+    @Operation(summary = "某概念出现在哪些文档")
+    @GetMapping("/api/concepts/{concept}/documents")
+    public ApiResult<List<Map<String, Object>>> conceptDocs(@PathVariable String concept) {
+        Long uid = authService.currentUserId();
+        var rows = chunkMapper.conceptDocs(uid, concept);
+        return ApiResult.ok(rows.stream().map(r -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("docId", r.get("docId"));
+            m.put("docTitle", r.get("docTitle"));
+            m.put("firstPage", r.get("firstPage"));
+            return m;
+        }).toList());
     }
 
     /* ==================== 课程 ==================== */
