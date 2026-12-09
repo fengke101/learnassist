@@ -76,6 +76,9 @@ async function load() {
     loading.value = false
     await nextTick()
     await renderAll()
+    // watch 只在 anchor 变化时触发，首次带 ?page=N 进来是拿不到通知的，
+    // 所以渲染完主动定位一次
+    applyAnchor(false)
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
     loading.value = false
@@ -100,14 +103,35 @@ function scrollToPage(n: number, smooth = true) {
   el.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' })
 }
 
+/**
+ * anchor 里带的是原文页码（pageNo），不是第几页。
+ *
+ * <p>从 PDF 第 37 页切出来的文档，它的三页 pageNo 是 37/38/39，
+ * 直接拿去当页序号会跳到不存在的页，所以要回 content.pages 里换一次。
+ */
+function pageNoAt(index: number): number {
+  return props.content.pages[index]?.pageNo ?? index + 1
+}
+
+function indexOfPageNo(pageNo: number): number {
+  const i = props.content.pages.findIndex((p) => p.pageNo === pageNo)
+  return i >= 0 ? i : Math.min(Math.max(1, pageNo), total.value) - 1
+}
+
+function applyAnchor(smooth = true) {
+  const p = props.anchor?.page
+  if (!p || !total.value) return
+  const i = indexOfPageNo(p)
+  idx.value = i
+  scrollToPage(i + 1, smooth)
+}
+
 watch(
   () => props.anchor?.page,
   async (p) => {
     if (!p || !total.value) return
     await nextTick()
-    const n = Math.min(Math.max(1, p), total.value)
-    idx.value = n - 1
-    scrollToPage(n)
+    applyAnchor()
   },
 )
 
@@ -116,7 +140,7 @@ function go(delta: number) {
   if (next === idx.value) return
   idx.value = next
   scrollToPage(next + 1)
-  emit('locate', { page: next + 1 })
+  emit('locate', { page: pageNoAt(next) })
 }
 
 /** 手动滚动时让页码跟着走 */
