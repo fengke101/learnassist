@@ -7,7 +7,21 @@ import { computed, ref } from 'vue'
  */
 export const useLayoutStore = defineStore('layout', () => {
   const sidebarCollapsed = ref(false)
-  const aiCollapsed = ref(false)
+
+  /**
+   * AI 面板是否折叠。
+   *
+   * <p>1100px 以下默认折叠：768–1099 这个区间如果展开，sidebar 200 + AI 300
+   * 会把 main 挤到 200 多像素，比手机还难读。折叠后 main 拿到全宽，
+   * 想用 AI 的话顶栏按钮还能展开。
+   *
+   * <p>移动端（<768）走另一套：AI 面板变 fixed 抽屉，由 AppLayout 的 aiDrawer
+   * 控制，和这个状态无关。
+   */
+  const aiCollapsed = ref(
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 1099px)').matches,
+  )
+
   const aiAvailable = ref(true)
 
   /** 路由决定当前页是否有侧栏，页面挂载时设置 */
