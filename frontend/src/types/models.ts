@@ -34,6 +34,8 @@ export interface DocumentItem {
   errorMessage?: string
   /** 真实扩展名（pdf / docx / doc / md ...），阅读器据此挑渲染器 */
   format?: string
+  /** 是否已被当前用户收藏 */
+  favorited?: boolean
 }
 
 export interface Course {

@@ -179,6 +179,27 @@ async function onRetry(d: DocumentItem) {
   }
 }
 
+/**
+ * 收藏 / 取消收藏。
+ *
+ * <p>不走 busyId：那颗星标在卡片右上角，禁用整张卡片的操作按钮会让旁边
+ * 的删除也点不动，反而误事。改成乐观更新——先翻转本地状态，失败再翻回来。
+ */
+async function onToggleFavorite(d: DocumentItem) {
+  const next = !d.favorited
+  d.favorited = next
+  try {
+    if (next) {
+      await documentApi.favorite(d.id)
+    } else {
+      await documentApi.unfavorite(d.id)
+    }
+  } catch (e) {
+    d.favorited = !next
+    toast.error(errorText(e))
+  }
+}
+
 async function onRemove(d: DocumentItem) {
   if (busyId.value != null) return
   if (!window.confirm(`确定删除《${d.title}》？`)) return
@@ -339,7 +360,17 @@ function resetAll() {
             <div class="doc__ico" :class="'doc__ico--' + docKind(d.type)">
               <AppIcon :name="docIcon(d.type)" :size="15" />
             </div>
-            <span class="badge" :class="'badge--' + statusClass(d)">{{ statusText(d) }}</span>
+            <div class="doc__top-right">
+              <button
+                class="fav"
+                :class="{ 'is-on': d.favorited }"
+                :title="d.favorited ? '取消收藏' : '收藏'"
+                @click.stop="onToggleFavorite(d)"
+              >
+                <AppIcon name="star" :size="13" />
+              </button>
+              <span class="badge" :class="'badge--' + statusClass(d)">{{ statusText(d) }}</span>
+            </div>
           </div>
 
           <div class="doc__name">{{ d.title }}</div>
@@ -386,6 +417,14 @@ function resetAll() {
               </div>
             </div>
             <div class="row__right" @click.stop>
+              <button
+                class="fav"
+                :class="{ 'is-on': d.favorited }"
+                :title="d.favorited ? '取消收藏' : '收藏'"
+                @click.stop="onToggleFavorite(d)"
+              >
+                <AppIcon name="star" :size="13" />
+              </button>
               <span class="badge" :class="'badge--' + statusClass(d)">{{ statusText(d) }}</span>
               <button
                 v-if="d.status === 'FAILED'"
@@ -554,6 +593,35 @@ function resetAll() {
   gap: 12px;
 }
 
+/* 收藏星标：默认灰色描边，收藏后变主色并加粗——图标集是线性无填充的，
+   靠 stroke-width 区分实心感比加 fill 属性侵入更小 */
+.fav {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-2);
+  cursor: pointer;
+  transition: 0.14s;
+
+  &:hover {
+    background: var(--hover-bg);
+    color: var(--primary);
+  }
+
+  &.is-on {
+    color: var(--primary);
+
+    :deep(svg) {
+      stroke-width: 2.6;
+    }
+  }
+}
+
 .doc {
   position: relative;
   display: flex;
@@ -587,6 +655,13 @@ function resetAll() {
     align-items: flex-start;
     justify-content: space-between;
     gap: 6px;
+  }
+
+  &__top-right {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
   }
 
   &__ico {
