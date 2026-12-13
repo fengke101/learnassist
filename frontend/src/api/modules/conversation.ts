@@ -98,6 +98,32 @@ export const conversationApi = {
     return done
   },
 
+  /** 把一份文档挂到会话上，之后的检索会优先用它 */
+  async attach(conversationId: number, documentId: number): Promise<void> {
+    if (DATA_SOURCE !== 'api') return
+    await http.post<void>(
+      `/api/conversations/${conversationId}/attach?documentId=${documentId}`,
+    )
+  },
+
+  /**
+   * 讨一个提示。
+   *
+   * <p>后端不会落一条「请给我提示」的用户消息——那会污染对话记录，
+   * 也会让干预规则把它当成一次真实提问。
+   */
+  hint(conversationId: number): Promise<ChatMessage> {
+    return pick({
+      mock: () => {
+        throw new Error('后端尚未就绪，暂时无法回答')
+      },
+      empty: () => {
+        throw new Error('后端尚未就绪，暂时无法回答')
+      },
+      api: () => http.post<ChatMessage>(`/api/conversations/${conversationId}/hint`),
+    })
+  },
+
   async create(title?: string): Promise<Conversation> {
     if (DATA_SOURCE === 'mock') {
       await mockDelay(160)

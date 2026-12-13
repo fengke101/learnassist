@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -100,6 +101,19 @@ public class ChatController {
         worker.start();
 
         return emitter;
+    }
+
+    @Operation(summary = "给会话挂一份文档")
+    @PostMapping("/{id}/attach")
+    public ApiResult<Void> attach(@PathVariable Long id, @RequestParam Long documentId) {
+        chatService.attachDocument(id, documentId, authService.currentUserId());
+        return ApiResult.ok();
+    }
+
+    @Operation(summary = "讨一个提示（不落用户消息）")
+    @PostMapping("/{id}/hint")
+    public ApiResult<ChatMessageVO> hint(@PathVariable Long id) {
+        return ApiResult.ok(chatService.hint(id, authService.currentUserId()));
     }
 
     /**

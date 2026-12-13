@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { conversationApi } from '@/api/modules/conversation'
+import { documentApi } from '@/api/modules/document'
 import { presetApi, type Preset } from '@/api/modules/preset'
 import { helpEventApi } from '@/api/modules/helpEvent'
 import { useAsync } from '@/composables/useAsync'
@@ -184,6 +185,57 @@ const TOOL_LABELS: Record<string, string> = {
 
 function onToolCall(name: string) {
   toolStatus.value = TOOL_LABELS[name] ?? '正在查证…'
+}
+
+/* ---------------- 附件与提示 ---------------- */
+const attachInput = ref<HTMLInputElement | null>(null)
+const uploading = ref(false)
+
+/** 有提问才谈得上"针对上一个问题给提示" */
+const hasUserMessage = computed(() => displayMessages.value.some((m) => m.role === 'USER'))
+
+function pickAttachment() {
+  if (currentId.value == null) {
+    toast.info('先开始一个对话，再给这个对话挂资料')
+    return
+  }
+  attachInput.value?.click()
+}
+
+async function onAttachment(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  const cid = currentId.value
+  if (!file || cid == null) return
+
+  uploading.value = true
+  try {
+    // 复用文档库那套上传（解析走同一批 worker），再把它挂到当前会话
+    const doc = await documentApi.upload(file)
+    await conversationApi.attach(cid, doc.id)
+    toast.success('已挂上「' + doc.title + '」，解析完成后问答就会用到它')
+    await reloadConversations()
+  } catch (err) {
+    toast.error(errorText(err))
+  } finally {
+    uploading.value = false
+  }
+}
+
+async function onHint() {
+  const cid = currentId.value
+  if (cid == null || sending.value) return
+  sending.value = true
+  try {
+    const reply = await conversationApi.hint(cid)
+    localMessages.value.push(reply)
+    scrollToBottom()
+  } catch (err) {
+    toast.error(errorText(err))
+  } finally {
+    sending.value = false
+  }
 }
 
 const displayMessages = computed<ChatMessage[]>(() => [...messages.value, ...localMessages.value])
@@ -449,10 +501,21 @@ function openCitation(c: Citation) {
             @keydown="onKeydown"
           />
           <div class="composer__bar">
-            <button class="btn btn--sm btn--ghost" @click="toast.info('附件上传待后端支持')">
-              <AppIcon name="attach" :size="12" />附件
+            <button
+              class="btn btn--sm btn--ghost"
+              :disabled="uploading || sending"
+              title="给这个对话挂一份资料，问答会优先基于它"
+              @click="pickAttachment"
+            >
+              <AppIcon name="attach" :size="12" />{{ uploading ? '上传中…' : '附件' }}
             </button>
-            <button class="btn btn--sm btn--ghost" @click="toast.info('提示功能待后端支持')">
+            <input ref="attachInput" type="file" hidden @change="onAttachment" />
+            <button
+              class="btn btn--sm btn--ghost"
+              :disabled="sending || !hasUserMessage"
+              title="针对上一个问题只要个方向，不给答案"
+              @click="onHint"
+            >
               <AppIcon name="spark" :size="12" />提示
             </button>
             <span class="composer__hint">帮助强度会随你的学习状态自动调节</span>

@@ -172,21 +172,79 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
         return doSend(conversationId, content, helpLevel, presetId, userId, onDelta, onTool);
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void attachDocument(Long conversationId, Long documentId, Long userId) {
+        getOwned(conversationId, userId);
+
+        Document doc = documentMapper.selectById(documentId);
+        if (doc == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "文档不存在");
+        }
+        if (!userId.equals(doc.getUserId())) {
+            throw new BizException(ErrorCode.FORBIDDEN, "无权访问该文档");
+        }
+
+        Conversation patch = new Conversation();
+        patch.setId(conversationId);
+        patch.setSourceDocumentId(documentId);
+        patch.setUpdatedAt(OffsetDateTime.now());
+        baseMapper.updateById(patch);
+        log.info("会话 {} 关联文档 {}（{}）", conversationId, documentId, doc.getTitle());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ChatMessageVO hint(Long conversationId, Long userId) {
+        // 提示是针对「上一个问题」的，没有提问就无从提示
+        List<Message> asks = messageMapper.selectList(Wrappers.<Message>lambdaQuery()
+                .eq(Message::getConversationId, conversationId)
+                .eq(Message::getRole, "USER")
+                .orderByDesc(Message::getId)
+                .last("limit 1"));
+        if (asks.isEmpty()) {
+            throw new BizException(ErrorCode.PARAM_INVALID,
+                    "这个会话里还没有提问，先问点什么再要提示");
+        }
+
+        String question = asks.get(0).getContent();
+        String wrapped = "针对我上一个问题，只给一个思路方向或关键检查点，不要给出完整答案。\n"
+                + "我上一个问题是：" + question;
+
+        // 不落用户消息，强度固定 L2——讨提示的语义就是"别再给答案了"
+        return doSend(conversationId, wrapped, "L2", null, userId, null, null, false);
+    }
+
     private ChatMessageVO doSend(Long conversationId, String content, String helpLevel,
                                  Long presetId, Long userId, Consumer<String> onDelta,
                                  Consumer<String> onTool) {
+        return doSend(conversationId, content, helpLevel, presetId, userId, onDelta, onTool, true);
+    }
+
+    /**
+     * @param persistUserMessage 是否把 content 落成一条 USER 消息。
+     *                           「讨提示」场景传 false——那条包装过的请求不该出现在对话记录里。
+     */
+    private ChatMessageVO doSend(Long conversationId, String content, String helpLevel,
+                                 Long presetId, Long userId, Consumer<String> onDelta,
+                                 Consumer<String> onTool, boolean persistUserMessage) {
         Conversation conv = getOwned(conversationId, userId);
 
         // ① 先落用户消息，即使后续调用失败，提问也不会丢
-        Message userMsg = new Message();
-        userMsg.setConversationId(conversationId);
-        userMsg.setRole("USER");
-        userMsg.setContent(content);
-        userMsg.setCreatedAt(OffsetDateTime.now());
-        messageMapper.insert(userMsg);
+        Long currentMsgId = null;
+        if (persistUserMessage) {
+            Message userMsg = new Message();
+            userMsg.setConversationId(conversationId);
+            userMsg.setRole("USER");
+            userMsg.setContent(content);
+            userMsg.setCreatedAt(OffsetDateTime.now());
+            messageMapper.insert(userMsg);
+            currentMsgId = userMsg.getId();
+        }
 
-        // ② 组装上下文。必须排除刚存进去的这条，否则 FIRST_ASK 规则永远不命中
-        PipelineContext ctx = buildContext(conv, content, userId, userMsg.getId());
+        // ② 组装上下文。必须排除刚存进去的这条，否则 FIRST_ASK 规则永远不命中。
+        //    不落消息时传 null，历史就是全量（提示需要看到上一个问题）。
+        PipelineContext ctx = buildContext(conv, content, userId, currentMsgId);
         ctx.setConversationId(conversationId);
         // 用户手选的强度先落进上下文，再由 AiPipeline 决定它和规则链谁优先
         ctx.setUserHelpLevel(helpLevel);

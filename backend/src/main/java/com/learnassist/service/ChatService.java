@@ -37,4 +37,15 @@ public interface ChatService {
     ChatMessageVO sendStream(Long conversationId, String content, String helpLevel,
                              Long presetId, Long userId, Consumer<String> onDelta,
                              Consumer<String> onTool);
+
+    /** 把一份文档挂到这个会话上，之后的检索会优先用它 */
+    void attachDocument(Long conversationId, Long documentId, Long userId);
+
+    /**
+     * 主动讨一个提示。
+     *
+     * <p>和正常提问的区别：不落一条「请给我提示」的用户消息（那会污染历史，
+     * 也会让规则链把它当成一次真实提问），直接把上一个问题包装成提示请求生成一条 L2 回应。
+     */
+    ChatMessageVO hint(Long conversationId, Long userId);
 }
