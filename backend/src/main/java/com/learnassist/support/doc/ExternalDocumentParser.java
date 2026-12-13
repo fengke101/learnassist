@@ -1,0 +1,124 @@
+package com.learnassist.support.doc;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 靠外部服务完成的解析器（OCR / ASR）的公共骨架。
+ *
+ * <p>端点从配置项读（如 {@code learnassist.ingest.ocr-endpoint}），约定是：
+ * POST 原始文件字节，返回 {@code {"pages":[{"pageNo":1,"paragraphs":["..."]}]}}。
+ * 用 JDK 自带的 HttpClient，不引额外 HTTP 库。
+ *
+ * <p>端点没配时抛带中文说明的异常。ParseWorker 会把它写进 error_message，
+ * 用户能直接看到「未配置 OCR 端点」；上传与原始文件保存不受影响，
+ * 配上端点后点「重新解析」即可。
+ */
+public abstract class ExternalDocumentParser implements DocumentParser {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** 音频转写可能很慢，请求给足时间；连接本身很短 */
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(180);
+
+    private static final HttpClient HTTP = HttpClient.newBuilder()
+            .connectTimeout(CONNECT_TIMEOUT)
+            .build();
+
+    private final String kind;
+    private final String endpoint;
+    private final String configKey;
+
+    protected ExternalDocumentParser(String kind, String endpoint, String configKey) {
+        this.kind = kind;
+        this.endpoint = endpoint;
+        this.configKey = configKey;
+    }
+
+    @Override
+    public ParsedDocument parse(Path file) throws Exception {
+        String url = endpoint == null ? "" : endpoint.trim();
+        if (url.isEmpty()) {
+            throw new IllegalStateException("未配置 " + kind + " 端点，请在设置中填写 "
+                    + configKey + " 后重新解析");
+        }
+
+        HttpResponse<String> response = post(url, file);
+        String body = response.body() == null ? "" : response.body();
+
+        int status = response.statusCode();
+        if (status < 200 || status >= 300) {
+            throw new IllegalStateException(kind + " 端点返回 HTTP " + status + "：" + abbreviate(body));
+        }
+
+        JsonNode root;
+        try {
+            root = JSON.readTree(body);
+        } catch (Exception e) {
+            throw new IllegalStateException(kind + " 端点返回的不是合法 JSON：" + abbreviate(body), e);
+        }
+
+        JsonNode pagesNode = root == null ? null : root.path("pages");
+        if (pagesNode == null || !pagesNode.isArray()) {
+            throw new IllegalStateException(kind + " 端点返回缺少 pages 数组：" + abbreviate(body));
+        }
+
+        List<ParsedPage> pages = new ArrayList<>();
+        int total = 0;
+        for (int i = 0; i < pagesNode.size(); i++) {
+            JsonNode pageNode = pagesNode.get(i);
+            int pageNo = pageNode.path("pageNo").asInt(i + 1);
+
+            List<String> paragraphs = new ArrayList<>();
+            for (JsonNode para : pageNode.path("paragraphs")) {
+                String text = para.asText("").trim();
+                if (!text.isEmpty()) {
+                    paragraphs.add(text);
+                    total += text.length();
+                }
+            }
+            pages.add(new ParsedPage(pageNo, null, paragraphs));
+        }
+        return new ParsedDocument(pages, total);
+    }
+
+    private HttpResponse<String> post(String url, Path file) {
+        HttpRequest request;
+        try {
+            request = HttpRequest.newBuilder(URI.create(url))
+                    .timeout(REQUEST_TIMEOUT)
+                    .header("Content-Type", "application/octet-stream")
+                    .POST(HttpRequest.BodyPublishers.ofFile(file))
+                    .build();
+        } catch (Exception e) {
+            throw new IllegalStateException(kind + " 端点地址无效（" + url + "）：" + e.getMessage(), e);
+        }
+
+        try {
+            return HTTP.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(kind + " 请求被中断", e);
+        } catch (IOException e) {
+            throw new IllegalStateException("调用 " + kind + " 端点失败：" + e.getMessage(), e);
+        }
+    }
+
+    /** 响应体可能很长，截断后再拼进错误消息（error_message 只留 200 字） */
+    private String abbreviate(String body) {
+        String flat = body.replaceAll("\\s+", " ").trim();
+        return flat.length() <= 120 ? flat : flat.substring(0, 120) + "…";
+    }
+}

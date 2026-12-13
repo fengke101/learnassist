@@ -76,6 +76,53 @@ public class DocumentContentServiceImpl implements DocumentContentService {
         out.put("docId", doc.getId());
         out.put("title", doc.getTitle());
         out.put("pages", pages);
+
+        // 图片与音频的查看器走的是另一套字段：ImageViewer 读 images，
+        // AudioViewer 读 transcript + durationMs。只给 pages 它们会渲染成空白，
+        // 所以这里按文档类型补上。
+        if ("IMAGE".equals(doc.getDocType())) {
+            out.put("images", List.of("/api/documents/" + doc.getId() + "/raw"));
+        }
+        if ("AUDIO".equals(doc.getDocType())) {
+            out.put("transcript", toTranscript(pages));
+            // 外部 ASR 只返回文本段落，不带真实时长；按页数粗估，够播放器画进度条
+            out.put("durationMs", Math.max(1, pages.size()) * 30_000);
+        }
+        return out;
+    }
+
+    /**
+     * 把按页组织的块摊成转写分段。
+     *
+     * <p>外部 ASR 端点返回的是 {"pages":[{"pageNo","paragraphs"}]}，没有时间戳。
+     * 这里按每页 30 秒均分，只为让播放器有时间轴可用；真实对齐要等 ASR 返回毫秒时间戳。
+     */
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> toTranscript(List<Map<String, Object>> pages) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        int cursor = 0;
+        for (Map<String, Object> page : pages) {
+            List<Map<String, Object>> blocks = (List<Map<String, Object>>) page.get("blocks");
+            if (blocks == null || blocks.isEmpty()) {
+                continue;
+            }
+            StringBuilder sb = new StringBuilder();
+            for (Map<String, Object> block : blocks) {
+                Object text = block.get("text");
+                if (text != null) {
+                    if (!sb.isEmpty()) {
+                        sb.append(' ');
+                    }
+                    sb.append(text);
+                }
+            }
+            Map<String, Object> seg = new LinkedHashMap<>();
+            seg.put("startMs", cursor);
+            cursor += 30_000;
+            seg.put("endMs", cursor);
+            seg.put("text", sb.toString());
+            out.add(seg);
+        }
         return out;
     }
 }

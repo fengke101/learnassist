@@ -25,16 +25,15 @@ import java.util.Locale;
 @RequiredArgsConstructor
 public class IngestServiceImpl implements IngestService {
 
-    /** 能解析的格式 */
-    private static final List<String> PARSABLE = List.of("pdf", "txt", "md", "markdown", "docx", "doc");
-
     /**
-     * 能上传但暂时不解析的格式。
+     * 能交给 ParseWorker 的格式。
      *
-     * <p>允许上传而不是直接拒绝：文件先存下来，用户能看到"已上传，暂不支持自动解析"，
-     * 比一句"格式不支持"更有用——至少原始文件在系统里，后续补了 OCR/ASR 就能重跑。
+     * <p>图片与音频没有本地解析器——解析阶段会调用外部 OCR / ASR 端点。
+     * 端点没配时解析失败、原因写进 error_message，但上传与原始文件保存不受影响：
+     * 文件先进系统，配上端点后点「重新解析」就能补出文本。
      */
-    private static final List<String> STORAGE_ONLY = List.of(
+    private static final List<String> PARSABLE = List.of(
+            "pdf", "txt", "md", "markdown", "docx", "doc",
             "pptx", "ppt", "png", "jpg", "jpeg", "webp", "mp3", "wav", "m4a");
 
     private static final long MAX_BYTES = 100L * 1024 * 1024;
@@ -57,12 +56,9 @@ public class IngestServiceImpl implements IngestService {
         String original = file.getOriginalFilename() == null ? "未命名" : file.getOriginalFilename();
         String ext = extOf(original);
 
-        boolean parsable = PARSABLE.contains(ext);
-        boolean storageOnly = STORAGE_ONLY.contains(ext);
-        if (!parsable && !storageOnly) {
+        if (!PARSABLE.contains(ext)) {
             throw new BizException(ErrorCode.PARAM_INVALID,
-                    "暂不支持 ." + ext + " 格式，当前支持 PDF / Word / TXT / Markdown，"
-                            + "以及图片与音频（可上传，暂不自动解析）");
+                    "暂不支持 ." + ext + " 格式，当前支持 PDF / Word / TXT / Markdown / PPT / 图片 / 音频");
         }
 
         String key = storage.store(userId, file, ext);
@@ -72,12 +68,11 @@ public class IngestServiceImpl implements IngestService {
         doc.setCourseId(courseId);
         doc.setTitle(original);
         doc.setDocType(typeOf(ext));
-        doc.setStatus(parsable ? "PARSING" : "FAILED");
-        doc.setProgress(parsable ? 5 : 100);
-        if (!parsable) {
-            doc.setErrorMessage("这个格式可以上传，但暂不支持自动解析"
-                    + "（OCR / 语音转写待实现），原始文件已保存");
-        }
+        // 所有支持的格式都进解析队列，能不能抽出文本交给 ParseWorker 判断：
+        // 成功 → READY，失败 → FAILED + error_message。上传接口不等解析结果，
+        // 所以 OCR / ASR 端点没配也只是解析失败，不会把上传拦掉。
+        doc.setStatus("PARSING");
+        doc.setProgress(5);
         doc.setSizeBytes(file.getSize());
         doc.setStorageKey(key);
         doc.setChunkCount(0);
@@ -85,15 +80,12 @@ public class IngestServiceImpl implements IngestService {
         doc.setUpdatedAt(OffsetDateTime.now());
         documentMapper.insert(doc);
 
-        if (parsable) {
-            createTask(userId, doc.getId(), "PARSE");
-            // 必须等事务提交后再触发异步解析：
-            // 否则异步线程查不到刚插入的 document（未提交对其它连接不可见）
-            triggerAfterCommit(doc.getId());
-        }
+        createTask(userId, doc.getId(), "PARSE");
+        // 必须等事务提交后再触发异步解析：
+        // 否则异步线程查不到刚插入的 document（未提交对其它连接不可见）
+        triggerAfterCommit(doc.getId());
 
-        log.info("文档已上传 id={} name={} size={}B parsable={}",
-                doc.getId(), original, file.getSize(), parsable);
+        log.info("文档已上传 id={} name={} size={}B", doc.getId(), original, file.getSize());
         return toVO(doc);
     }
 
