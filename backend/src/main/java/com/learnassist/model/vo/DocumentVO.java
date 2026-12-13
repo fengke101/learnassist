@@ -27,4 +27,11 @@ public class DocumentVO {
     private Integer chunkCount;
     private OffsetDateTime updatedAt;
     private String errorMessage;
+    /**
+     * 当前用户是否收藏了这份文档。
+     *
+     * <p>列表接口按页批量算出来（一次 IN 查询），不在循环里逐条查库；
+     * 默认 false，没算过收藏状态的地方（如上传返回）不会给前端 null。
+     */
+    private Boolean favorited = false;
 }

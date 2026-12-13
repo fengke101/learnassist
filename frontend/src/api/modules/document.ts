@@ -12,6 +12,12 @@ import type {
 } from '@/types/models'
 import type { PageResult } from '@/types/api'
 
+/**
+ * mock 模式的收藏顺序（最近的在前）。
+ * 走真实接口后收藏状态由后端算，这里只服务演示数据。
+ */
+const mockFavorites: number[] = []
+
 function filterMock(query: DocQuery): PageResult<DocumentItem> {
   const page = query.page ?? 1
   const size = query.size ?? 12
@@ -57,6 +63,44 @@ export const documentApi = {
       mock: () => MOCK_DOCUMENTS.slice(0, limit),
       empty: () => [],
       api: () => http.get<DocumentItem[]>('/api/documents/recent', { limit }),
+      delay: 160,
+    })
+  },
+
+  /** 收藏。重复收藏是幂等的，后端不会报错 */
+  favorite(id: number): Promise<void> {
+    return pick({
+      mock: () => {
+        if (!mockFavorites.includes(id)) mockFavorites.unshift(id)
+      },
+      empty: () => undefined,
+      api: () => http.post<void>(`/api/documents/${id}/favorite`),
+      delay: 80,
+    })
+  },
+
+  /** 取消收藏。本来没收藏也当成成功 */
+  unfavorite(id: number): Promise<void> {
+    return pick({
+      mock: () => {
+        const at = mockFavorites.indexOf(id)
+        if (at >= 0) mockFavorites.splice(at, 1)
+      },
+      empty: () => undefined,
+      api: () => http.del<void>(`/api/documents/${id}/favorite`),
+      delay: 80,
+    })
+  },
+
+  /** 收藏列表，按收藏时间倒序 */
+  favorites(): Promise<DocumentItem[]> {
+    return pick<DocumentItem[]>({
+      mock: () =>
+        mockFavorites
+          .map((id) => MOCK_DOCUMENTS.find((d) => d.id === id))
+          .filter((d): d is DocumentItem => !!d),
+      empty: () => [],
+      api: () => http.get<DocumentItem[]>('/api/documents/favorites'),
       delay: 160,
     })
   },

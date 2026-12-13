@@ -5,6 +5,7 @@ import com.learnassist.model.vo.DocumentVO;
 import com.learnassist.model.dto.CreateDocumentDTO;
 import com.learnassist.service.AuthService;
 import com.learnassist.service.DocumentContentService;
+import com.learnassist.service.DocumentFavoriteService;
 import com.learnassist.service.DocumentService;
 import com.learnassist.service.IngestService;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -37,6 +38,7 @@ import java.util.Map;
 public class DocumentController {
 
     private final DocumentService documentService;
+    private final DocumentFavoriteService favoriteService;
     private final DocumentContentService contentService;
     private final IngestService ingestService;
     private final AuthService authService;
@@ -66,6 +68,26 @@ public class DocumentController {
     @GetMapping("/recent")
     public ApiResult<List<DocumentVO>> recent(@RequestParam(defaultValue = "6") int limit) {
         return ApiResult.ok(documentService.recent(authService.currentUserId(), limit));
+    }
+
+    @Operation(summary = "收藏文档")
+    @PostMapping("/{id}/favorite")
+    public ApiResult<Void> favorite(@PathVariable Long id) {
+        favoriteService.favorite(authService.currentUserId(), id);
+        return ApiResult.ok();
+    }
+
+    @Operation(summary = "取消收藏")
+    @DeleteMapping("/{id}/favorite")
+    public ApiResult<Void> unfavorite(@PathVariable Long id) {
+        favoriteService.unfavorite(authService.currentUserId(), id);
+        return ApiResult.ok();
+    }
+
+    @Operation(summary = "我的收藏（按收藏时间倒序）")
+    @GetMapping("/favorites")
+    public ApiResult<List<DocumentVO>> favorites() {
+        return ApiResult.ok(favoriteService.favorites(authService.currentUserId()));
     }
 
     @Operation(summary = "文档详情")

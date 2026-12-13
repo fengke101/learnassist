@@ -4,8 +4,10 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.learnassist.common.exception.BizException;
 import com.learnassist.common.exception.ErrorCode;
+import com.learnassist.mapper.DocumentFavoriteMapper;
 import com.learnassist.mapper.DocumentMapper;
 import com.learnassist.model.entity.Document;
+import com.learnassist.model.entity.DocumentFavorite;
 import com.learnassist.model.vo.DocumentVO;
 import com.learnassist.service.DocumentService;
 import com.learnassist.support.doc.LocalFileStorage;
@@ -21,8 +23,14 @@ import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -31,6 +39,7 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document>
         implements DocumentService {
 
     private final LocalFileStorage storage;
+    private final DocumentFavoriteMapper favoriteMapper;
 
     @Override
     public PageSlice list(Long userId, String keyword, String type, String status,
@@ -60,7 +69,11 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document>
 
         var result = page(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(safePage, safeSize), q);
 
-        List<DocumentVO> records = result.getRecords().stream().map(this::toVO).toList();
+        List<Document> rows = result.getRecords();
+        Set<Long> favorited = favoritedIds(userId, rows.stream().map(Document::getId).toList());
+        List<DocumentVO> records = rows.stream()
+                .map(d -> toVO(d, favorited.contains(d.getId())))
+                .toList();
         return new PageSlice(records, result.getTotal(), safePage, safeSize);
     }
 
@@ -70,7 +83,10 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document>
                 .eq(Document::getUserId, userId)
                 .orderByDesc(Document::getUpdatedAt)
                 .last("limit " + Math.max(1, Math.min(limit, 20))));
-        return list.stream().map(this::toVO).toList();
+        Set<Long> favorited = favoritedIds(userId, list.stream().map(Document::getId).toList());
+        return list.stream()
+                .map(d -> toVO(d, favorited.contains(d.getId())))
+                .toList();
     }
 
     @Override
@@ -82,7 +98,31 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document>
         if (!userId.equals(d.getUserId())) {
             throw new BizException(ErrorCode.FORBIDDEN, "无权访问该文档");
         }
-        return toVO(d);
+        return toVO(d, favoritedIds(userId, List.of(id)).contains(id));
+    }
+
+    @Override
+    public List<DocumentVO> listByIdsInOrder(Long userId, Collection<Long> documentIds) {
+        if (documentIds == null || documentIds.isEmpty()) {
+            return List.of();
+        }
+
+        // 一次 IN 查询取回全部文档，再按传入顺序重排：收藏列表的顺序由收藏时间决定
+        Map<Long, Document> byId = list(Wrappers.<Document>lambdaQuery()
+                .eq(Document::getUserId, userId)
+                .in(Document::getId, documentIds))
+                .stream()
+                .collect(Collectors.toMap(Document::getId, Function.identity()));
+
+        Set<Long> favorited = favoritedIds(userId, documentIds);
+        List<DocumentVO> out = new ArrayList<>(documentIds.size());
+        for (Long id : documentIds) {
+            Document d = byId.get(id);
+            if (d != null) {
+                out.add(toVO(d, favorited.contains(id)));
+            }
+        }
+        return out;
     }
 
     @Override
@@ -148,7 +188,21 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document>
         };
     }
 
-    private DocumentVO toVO(Document d) {
+    /** 一次查库算出这批文档里哪些已被当前用户收藏，供列表拼 VO 用；空集合不查库 */
+    private Set<Long> favoritedIds(Long userId, Collection<Long> documentIds) {
+        if (documentIds == null || documentIds.isEmpty()) {
+            return Set.of();
+        }
+        return favoriteMapper.selectList(Wrappers.<DocumentFavorite>lambdaQuery()
+                        .select(DocumentFavorite::getDocumentId)
+                        .eq(DocumentFavorite::getUserId, userId)
+                        .in(DocumentFavorite::getDocumentId, documentIds))
+                .stream()
+                .map(DocumentFavorite::getDocumentId)
+                .collect(Collectors.toSet());
+    }
+
+    private DocumentVO toVO(Document d, boolean favorited) {
         DocumentVO vo = new DocumentVO();
         vo.setId(d.getId());
         vo.setTitle(d.getTitle());
@@ -162,6 +216,7 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document>
         vo.setChunkCount(d.getChunkCount());
         vo.setUpdatedAt(d.getUpdatedAt());
         vo.setErrorMessage(d.getErrorMessage());
+        vo.setFavorited(favorited);
         return vo;
     }
 }

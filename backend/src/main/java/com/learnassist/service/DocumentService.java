@@ -4,6 +4,7 @@ import com.learnassist.model.vo.DocumentVO;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ResponseEntity;
 
+import java.util.Collection;
 import java.util.List;
 
 public interface DocumentService {
@@ -15,6 +16,9 @@ public interface DocumentService {
     List<DocumentVO> recent(Long userId, int limit);
 
     DocumentVO get(Long userId, Long id);
+
+    /** 按给定 id 顺序批量取 VO（收藏列表用：顺序来自收藏时间，不是文档 id） */
+    List<DocumentVO> listByIdsInOrder(Long userId, Collection<Long> documentIds);
 
     /** 原始文件字节流，阅读器做保真渲染时用 */
     ResponseEntity<Resource> raw(Long userId, Long id);
