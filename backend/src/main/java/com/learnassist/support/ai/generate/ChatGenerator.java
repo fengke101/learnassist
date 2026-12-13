@@ -1,8 +1,10 @@
 package com.learnassist.support.ai.generate;
 
+import com.learnassist.support.ai.tool.ToolCall;
 import com.learnassist.support.llm.ResolvedEndpoint;
 
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /**
@@ -25,6 +27,44 @@ public interface ChatGenerator {
      * @param onFinish 正常结束回调，带用量统计
      */
     void stream(GenerateRequest request, Consumer<String> onDelta, Consumer<Usage> onFinish);
+
+    /**
+     * 带工具调用的流式生成。
+     *
+     * <p>默认抛"不支持"——不是所有实现都要支持工具（Spring AI 那套工具 API 不一样），
+     * 调用方接住这个异常降级成普通 {@link #stream} 即可，不该让整轮对话失败。
+     *
+     * @param onDelta   文本增量
+     * @param onToolCall 模型每请求调用一个工具就回调一次，用于前端展示"正在翻查资料"
+     */
+    default ToolStreamResult streamWithTools(ToolStreamRequest request,
+                                             Consumer<String> onDelta,
+                                             Consumer<ToolCall> onToolCall) {
+        throw new UnsupportedOperationException(name() + " 这一实现不支持工具调用");
+    }
+
+    /**
+     * 工具流请求。
+     *
+     * <p>和 {@link GenerateRequest} 的区别是它带**完整 messages**——工具循环里
+     * 要把 assistant 的 tool_calls 消息和 tool 的结果消息都原样带回去，
+     * 光靠 systemPrompt + userPrompt 拼不出来。
+     */
+    record ToolStreamRequest(
+            ResolvedEndpoint endpoint,
+            List<Map<String, Object>> messages,
+            double temperature,
+            int maxTokens,
+            List<Map<String, Object>> tools
+    ) {
+    }
+
+    /** 工具流结果：本次文本 + 模型想调用的工具 */
+    record ToolStreamResult(String text, List<ToolCall> toolCalls, Usage usage) {
+        public boolean hasToolCalls() {
+            return toolCalls != null && !toolCalls.isEmpty();
+        }
+    }
 
     /** 生成请求 */
     record GenerateRequest(

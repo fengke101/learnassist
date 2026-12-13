@@ -24,6 +24,8 @@ export interface SseHandlers {
   onDone?: (payload: unknown) => void
   /** 收到 error 事件 */
   onError?: (message: string) => void
+  /** 模型请求调用某个工具，参数是工具名 */
+  onTool?: (name: string) => void
 }
 
 const TOKEN_KEY = 'la-token'
@@ -104,6 +106,8 @@ export async function postStream(
           } catch {
             handlers.onDone?.(parsed.data)
           }
+        } else if (parsed.event === 'tool') {
+          handlers.onTool?.(parsed.data)
         } else if (parsed.event === 'error') {
           handlers.onError?.(parsed.data)
           throw new Error(parsed.data || '生成失败')

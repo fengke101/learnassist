@@ -10,10 +10,17 @@ import com.learnassist.support.ai.prompt.AssembledPrompt;
 import com.learnassist.support.ai.prompt.PromptAssembler;
 import com.learnassist.support.ai.retrieve.RetrievalHit;
 import com.learnassist.support.ai.retrieve.Retriever;
+import com.learnassist.support.ai.tool.ToolCall;
+import com.learnassist.support.ai.tool.ToolRegistry;
+import com.learnassist.support.ai.tool.ToolResult;
+import com.learnassist.support.ai.tool.ToolSpec;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /**
@@ -35,25 +42,36 @@ public class AiPipeline {
     private static final double DEFAULT_TEMPERATURE = 0.7;
     private static final int DEFAULT_MAX_TOKENS = 1024;
 
+    /**
+     * 工具循环最多几轮。
+     *
+     * <p>定 3 而不是更多：每一轮都是一次完整模型调用，学生等不起；
+     * 而且实测超过 3 轮还没收敛，多半是模型在瞎调，继续给它机会只会更糟。
+     */
+    private static final int MAX_TOOL_ROUNDS = 3;
+
     private final IntentClassifier intentClassifier;
     private final Retriever retriever;
     private final RuleChainPolicy interventionPolicy;
     private final PromptAssembler promptAssembler;
     private final ChatGenerator generator;
     private final CitationExtractor citationExtractor;
+    private final ToolRegistry toolRegistry;
 
     public AiPipeline(IntentClassifier intentClassifier,
                       Retriever retriever,
                       RuleChainPolicy interventionPolicy,
                       PromptAssembler promptAssembler,
                       ChatGenerator generator,
-                      CitationExtractor citationExtractor) {
+                      CitationExtractor citationExtractor,
+                      ToolRegistry toolRegistry) {
         this.intentClassifier = intentClassifier;
         this.retriever = retriever;
         this.interventionPolicy = interventionPolicy;
         this.promptAssembler = promptAssembler;
         this.generator = generator;
         this.citationExtractor = citationExtractor;
+        this.toolRegistry = toolRegistry;
         org.slf4j.LoggerFactory.getLogger(AiPipeline.class)
                 .info("AI 管线就绪，生成器 = {}（{}）", generator.name(),
                         generator.getClass().getSimpleName());
@@ -66,6 +84,15 @@ public class AiPipeline {
      * @param onDelta 流式回调，可为 null
      */
     public PipelineResult run(PipelineContext ctx, Consumer<String> onDelta) {
+        return run(ctx, onDelta, null);
+    }
+
+    /**
+     * @param onTool 模型每请求调用一个工具回调一次，用于前端显示"正在翻查资料"。
+     *               可以为 null（非流式调用方不关心）。
+     */
+    public PipelineResult run(PipelineContext ctx, Consumer<String> onDelta,
+                              Consumer<String> onTool) {
         long start = System.currentTimeMillis();
 
         if (ctx.getEndpoint() == null) {
@@ -97,28 +124,9 @@ public class AiPipeline {
         AssembledPrompt prompt = promptAssembler.assemble(ctx);
         ctx.setPrompt(prompt);
 
-        // ⑤ 生成（流式）
-        StringBuilder buf = new StringBuilder();
+        // ⑤ 生成（流式 + 工具循环）
         int[] usage = new int[2];
-        var req = new ChatGenerator.GenerateRequest(
-                ctx.getEndpoint(),
-                prompt.system(),
-                prompt.user(),
-                temperature(ctx),
-                maxTokens(ctx)
-        );
-
-        generator.stream(req, delta -> {
-            buf.append(delta);
-            if (onDelta != null) {
-                onDelta.accept(delta);
-            }
-        }, u -> {
-            usage[0] = u.promptTokens();
-            usage[1] = u.completionTokens();
-        });
-
-        String answer = buf.toString();
+        String answer = generate(ctx, prompt, onDelta, onTool, usage);
 
         // ⑥ 引用归因
         List<Citation> citations = citationExtractor.extract(answer, hits);
@@ -130,6 +138,127 @@ public class AiPipeline {
 
         return new PipelineResult(answer, citations, ctx.getDecision(),
                 usage[0], usage[1], latency);
+    }
+
+    /**
+     * 生成，必要时带工具循环。
+     *
+     * <p>走法：先按「system + user」发起一次生成。模型如果只是正常回答就结束；
+     * 如果它请求调用工具，就执行工具、把结果作为 tool 消息塞回历史，再发起下一次。
+     * 最多 {@link #MAX_TOOL_ROUNDS} 轮。
+     *
+     * <p>中间轮次的文本也推给前端——模型通常会说"我先翻一下资料"，
+     * 学生看着比干等强。但只有**最后一轮**的文本算最终答案，进引用归因和落库。
+     */
+    private String generate(PipelineContext ctx, AssembledPrompt prompt,
+                            Consumer<String> onDelta, Consumer<String> onTool, int[] usage) {
+
+        if (toolRegistry.isEmpty()) {
+            return plainGenerate(ctx, prompt, onDelta, usage);
+        }
+
+        List<Map<String, Object>> messages = new ArrayList<>();
+        messages.add(Map.of("role", "system", "content", prompt.system()));
+        messages.add(Map.of("role", "user", "content", prompt.user()));
+
+        List<Map<String, Object>> tools = toolRegistry.specs().stream()
+                .map(ToolSpec::toFunctionDefinition).toList();
+
+        StringBuilder finalAnswer = new StringBuilder();
+
+        for (int round = 0; round < MAX_TOOL_ROUNDS; round++) {
+            StringBuilder roundText = new StringBuilder();
+            ChatGenerator.ToolStreamResult result;
+            try {
+                result = generator.streamWithTools(
+                        new ChatGenerator.ToolStreamRequest(
+                                ctx.getEndpoint(), messages,
+                                temperature(ctx), maxTokens(ctx), tools),
+                        delta -> {
+                            roundText.append(delta);
+                            if (onDelta != null) {
+                                onDelta.accept(delta);
+                            }
+                        },
+                        call -> {
+                            log.info("模型请求调用工具 {}，参数 {}", call.name(), call.arguments());
+                            if (onTool != null) {
+                                onTool.accept(call.name());
+                            }
+                        });
+            } catch (UnsupportedOperationException e) {
+                // 当前生成器不支持工具调用，退回普通生成，不能让整轮回答失败
+                log.debug("生成器 {} 不支持工具，降级", generator.name());
+                return plainGenerate(ctx, prompt, onDelta, usage);
+            }
+
+            if (result.usage() != null) {
+                usage[0] += result.usage().promptTokens();
+                usage[1] += result.usage().completionTokens();
+            }
+
+            if (!result.hasToolCalls()) {
+                finalAnswer.append(roundText);
+                break;
+            }
+
+            log.info("第 {} 轮：模型请求 {} 个工具", round + 1, result.toolCalls().size());
+
+            // assistant 的 tool_calls 消息必须原样带回去，否则模型对不上调用 id
+            messages.add(assistantToolCallMessage(roundText.toString(), result.toolCalls()));
+
+            for (ToolCall call : result.toolCalls()) {
+                ToolResult tr = toolRegistry.execute(call, ctx);
+                Map<String, Object> toolMsg = new LinkedHashMap<>();
+                toolMsg.put("role", "tool");
+                toolMsg.put("tool_call_id", tr.callId());
+                toolMsg.put("content", tr.content());
+                messages.add(toolMsg);
+            }
+        }
+
+        return finalAnswer.toString();
+    }
+
+    /** 把这一轮的文本和 tool_calls 组装成 assistant 消息 */
+    private Map<String, Object> assistantToolCallMessage(String text, List<ToolCall> calls) {
+        List<Map<String, Object>> callNodes = calls.stream().map(c -> {
+            Map<String, Object> fn = new LinkedHashMap<>();
+            fn.put("name", c.name());
+            fn.put("arguments", c.arguments());
+
+            Map<String, Object> node = new LinkedHashMap<>();
+            node.put("id", c.id());
+            node.put("type", "function");
+            node.put("function", fn);
+            return node;
+        }).toList();
+
+        Map<String, Object> msg = new LinkedHashMap<>();
+        msg.put("role", "assistant");
+        msg.put("content", text == null || text.isBlank() ? null : text);
+        msg.put("tool_calls", callNodes);
+        return msg;
+    }
+
+    /** 不带工具的普通生成，原来的那条路径 */
+    private String plainGenerate(PipelineContext ctx, AssembledPrompt prompt,
+                                 Consumer<String> onDelta, int[] usage) {
+        StringBuilder buf = new StringBuilder();
+        var req = new ChatGenerator.GenerateRequest(
+                ctx.getEndpoint(), prompt.system(), prompt.user(),
+                temperature(ctx), maxTokens(ctx));
+
+        generator.stream(req, delta -> {
+            buf.append(delta);
+            if (onDelta != null) {
+                onDelta.accept(delta);
+            }
+        }, u -> {
+            usage[0] = u.promptTokens();
+            usage[1] = u.completionTokens();
+        });
+        return buf.toString();
     }
 
     /**

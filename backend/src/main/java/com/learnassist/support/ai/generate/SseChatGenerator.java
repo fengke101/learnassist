@@ -142,6 +142,152 @@ public class SseChatGenerator implements ChatGenerator {
         onFinish.accept(new Usage(prompt, completion));
     }
 
+    @Override
+    public ToolStreamResult streamWithTools(ToolStreamRequest req,
+                                            Consumer<String> onDelta,
+                                            Consumer<com.learnassist.support.ai.tool.ToolCall> onToolCall) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", req.endpoint().modelKey());
+        body.put("messages", req.messages());
+        body.put("stream", true);
+        body.put("temperature", req.temperature());
+        body.put("max_tokens", req.maxTokens());
+        body.put("stream_options", Map.of("include_usage", true));
+        if (req.tools() != null && !req.tools().isEmpty()) {
+            body.put("tools", req.tools());
+        }
+        // 自定义参数透传，但别覆盖我们自己控制的那几个键
+        req.endpoint().params().forEach((k, v) -> {
+            if (!"model".equals(k) && !"messages".equals(k) && !"stream".equals(k)
+                    && !"tools".equals(k)) {
+                body.put(k, v);
+            }
+        });
+
+        HttpRequest request;
+        try {
+            request = HttpRequest.newBuilder()
+                    .uri(URI.create(joinUrl(req.endpoint().baseUrl(), "/chat/completions")))
+                    .timeout(Duration.ofMillis(req.endpoint().timeoutMs()))
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "text/event-stream")
+                    .header("Authorization", "Bearer " + req.endpoint().apiKey())
+                    .POST(HttpRequest.BodyPublishers.ofString(
+                            MAPPER.writeValueAsString(body), StandardCharsets.UTF_8))
+                    .build();
+        } catch (Exception e) {
+            throw new LlmCallException(500, "构造请求失败：" + e.getMessage());
+        }
+
+        HttpResponse<InputStream> response;
+        try {
+            response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        } catch (java.net.http.HttpTimeoutException e) {
+            throw new LlmCallException(504, "连接超时（" + req.endpoint().timeoutMs() + "ms）");
+        } catch (Exception e) {
+            throw new LlmCallException(502, "无法连接 " + req.endpoint().baseUrl() + "：" + e.getMessage());
+        }
+        if (response.statusCode() >= 400) {
+            throw new LlmCallException(response.statusCode(), readAll(response.body()));
+        }
+
+        return parseStreamWithTools(response.body(), onDelta, onToolCall);
+    }
+
+    /**
+     * 解析带工具调用的流。
+     *
+     * <p>OpenAI 协议里 tool_calls 是**按 index 分片下发**的：先给 id 和 name，
+     * 后面几帧只给 arguments 的片段。所以必须按 index 累积再拼，不能逐帧当独立调用。
+     */
+    private ToolStreamResult parseStreamWithTools(
+            InputStream in,
+            Consumer<String> onDelta,
+            Consumer<com.learnassist.support.ai.tool.ToolCall> onToolCall) {
+
+        StringBuilder text = new StringBuilder();
+        Map<Integer, String[]> acc = new java.util.TreeMap<>();  // index -> [id, name, args]
+        int prompt = 0;
+        int completion = 0;
+
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(in, StandardCharsets.UTF_8))) {
+
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.isEmpty() || !line.startsWith("data:")) {
+                    continue;
+                }
+                String payload = line.substring(5).trim();
+                if ("[DONE]".equals(payload)) {
+                    break;
+                }
+
+                JsonNode node;
+                try {
+                    node = MAPPER.readTree(payload);
+                } catch (Exception e) {
+                    continue;
+                }
+
+                JsonNode choices = node.path("choices");
+                if (choices.isArray() && !choices.isEmpty()) {
+                    JsonNode delta = choices.get(0).path("delta");
+
+                    String piece = delta.path("content").asText("");
+                    if (!piece.isEmpty()) {
+                        text.append(piece);
+                        onDelta.accept(piece);
+                    }
+
+                    JsonNode calls = delta.path("tool_calls");
+                    if (calls.isArray()) {
+                        for (JsonNode c : calls) {
+                            int idx = c.path("index").asInt(0);
+                            String[] slot = acc.computeIfAbsent(idx, k -> new String[]{"", "", ""});
+                            if (c.hasNonNull("id")) {
+                                slot[0] = c.path("id").asText("");
+                            }
+                            JsonNode fn = c.path("function");
+                            if (fn.hasNonNull("name")) {
+                                slot[1] = fn.path("name").asText("");
+                            }
+                            if (fn.hasNonNull("arguments")) {
+                                slot[2] = slot[2] + fn.path("arguments").asText("");
+                            }
+                        }
+                    }
+                }
+
+                JsonNode usage = node.path("usage");
+                if (!usage.isMissingNode() && !usage.isNull()) {
+                    prompt = usage.path("prompt_tokens").asInt(prompt);
+                    completion = usage.path("completion_tokens").asInt(completion);
+                }
+            }
+        } catch (Exception e) {
+            log.debug("工具流读取中断: {}", e.getMessage());
+        }
+
+        List<com.learnassist.support.ai.tool.ToolCall> toolCalls = new ArrayList<>();
+        acc.forEach((idx, slot) -> {
+            if (slot[1].isEmpty()) {
+                return;
+            }
+            com.learnassist.support.ai.tool.ToolCall call =
+                    new com.learnassist.support.ai.tool.ToolCall(
+                            slot[0].isEmpty() ? "call_" + idx : slot[0],
+                            slot[1],
+                            slot[2].isEmpty() ? "{}" : slot[2]);
+            toolCalls.add(call);
+            if (onToolCall != null) {
+                onToolCall.accept(call);
+            }
+        });
+
+        return new ToolStreamResult(text.toString(), toolCalls, new Usage(prompt, completion));
+    }
+
     private Map<String, Object> buildBody(GenerateRequest req) {
         List<Map<String, String>> messages = new ArrayList<>();
         if (req.systemPrompt() != null && !req.systemPrompt().isBlank()) {

@@ -63,6 +63,7 @@ export const conversationApi = {
     helpLevel: HelpLevel | undefined,
     presetId: number | null | undefined,
     onDelta: (text: string) => void,
+    onTool?: (name: string) => void,
   ): Promise<ChatMessage> {
     if (DATA_SOURCE !== 'api') {
       const msg = await conversationApi.send(conversationId, content, helpLevel, presetId)
@@ -84,6 +85,7 @@ export const conversationApi = {
         onError: (m) => {
           streamError = m
         },
+        onTool,
       },
     )
 

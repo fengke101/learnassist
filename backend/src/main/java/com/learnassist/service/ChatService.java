@@ -27,4 +27,14 @@ public interface ChatService {
      */
     ChatMessageVO sendStream(Long conversationId, String content, String helpLevel,
                              Long presetId, Long userId, Consumer<String> onDelta);
+
+    /**
+     * 流式发消息（带工具事件）。
+     *
+     * @param onTool 模型每请求调用一个工具回调一次工具名，前端据此显示"正在翻查资料"。
+     *               可以为 null。
+     */
+    ChatMessageVO sendStream(Long conversationId, String content, String helpLevel,
+                             Long presetId, Long userId, Consumer<String> onDelta,
+                             Consumer<String> onTool);
 }

@@ -154,18 +154,27 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
     @Transactional(rollbackFor = Exception.class)
     public ChatMessageVO send(Long conversationId, String content, String helpLevel,
                               Long presetId, Long userId) {
-        return doSend(conversationId, content, helpLevel, presetId, userId, null);
+        return doSend(conversationId, content, helpLevel, presetId, userId, null, null);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ChatMessageVO sendStream(Long conversationId, String content, String helpLevel,
                                     Long presetId, Long userId, Consumer<String> onDelta) {
-        return doSend(conversationId, content, helpLevel, presetId, userId, onDelta);
+        return doSend(conversationId, content, helpLevel, presetId, userId, onDelta, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ChatMessageVO sendStream(Long conversationId, String content, String helpLevel,
+                                    Long presetId, Long userId, Consumer<String> onDelta,
+                                    Consumer<String> onTool) {
+        return doSend(conversationId, content, helpLevel, presetId, userId, onDelta, onTool);
     }
 
     private ChatMessageVO doSend(Long conversationId, String content, String helpLevel,
-                                 Long presetId, Long userId, Consumer<String> onDelta) {
+                                 Long presetId, Long userId, Consumer<String> onDelta,
+                                 Consumer<String> onTool) {
         Conversation conv = getOwned(conversationId, userId);
 
         // ① 先落用户消息，即使后续调用失败，提问也不会丢
@@ -186,7 +195,7 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
         // ③ 跑管线
         PipelineResult result;
         try {
-            result = pipeline.run(ctx, onDelta);
+            result = pipeline.run(ctx, onDelta, onTool);
         } catch (BizException e) {
             throw e;
         } catch (RuntimeException e) {

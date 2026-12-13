@@ -169,6 +169,23 @@ function setStreamMode(on: boolean) {
   localStorage.setItem(STREAM_KEY, on ? 'on' : 'off')
 }
 
+/**
+ * 模型正在调用的工具。
+ *
+ * <p>工具循环里每一轮都是一次完整模型调用，学生要等好几秒。
+ * 与其干等，不如把"它在干什么"显示出来——这也是智能体相比管线的可见价值。
+ */
+const toolStatus = ref('')
+const TOOL_LABELS: Record<string, string> = {
+  search_more: '正在翻查资料…',
+  check_mastery: '正在核对你的复习记录…',
+  lookup_history: '正在回看你之前问过的问题…',
+}
+
+function onToolCall(name: string) {
+  toolStatus.value = TOOL_LABELS[name] ?? '正在查证…'
+}
+
 const displayMessages = computed<ChatMessage[]>(() => [...messages.value, ...localMessages.value])
 const showWelcome = computed(
   () => !loadingMessages.value && !messagesError.value && displayMessages.value.length === 0,
@@ -261,9 +278,12 @@ async function sendWithStream(cid: number, content: string) {
         const target = localMessages.value[idx]
         if (!target) return
         target.content += delta
+        toolStatus.value = ''
         scrollToBottom()
       },
+      onToolCall,
     )
+    toolStatus.value = ''
     localMessages.value.splice(idx, 1, reply)
   } catch (e) {
     // 已经吐了一半就留着并标注中断，比整条消失更诚实
@@ -383,6 +403,8 @@ function openCitation(c: Citation) {
 
             <div v-if="m.content" class="msg__bubble">{{ m.content }}</div>
             <div v-else class="msg__bubble msg__bubble--typing"><i /><i /><i /></div>
+
+            <div v-if="toolStatus" class="msg__tool">{{ toolStatus }}</div>
 
             <div v-if="m.citations.length" class="msg__chips">
               <button
@@ -836,6 +858,26 @@ function openCitation(c: Citation) {
     &:nth-child(3) {
       animation-delay: 0.4s;
     }
+  }
+}
+
+/* 工具调用提示：小圆点呼吸 + 一句 "正在翻查资料…" */
+.msg__tool {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding-left: 2px;
+  font-size: 11px;
+  color: var(--muted-2);
+
+  &::before {
+    content: '';
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--primary);
+    animation: blink 1.2s infinite;
   }
 }
 

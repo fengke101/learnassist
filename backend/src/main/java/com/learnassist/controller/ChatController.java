@@ -80,14 +80,9 @@ public class ChatController {
         Thread worker = new Thread(() -> {
             try {
                 ChatMessageVO vo = chatService.sendStream(id, dto.getContent(), dto.getHelpLevel(),
-                        dto.getPresetId(), userId, delta -> {
-                            try {
-                                emitter.send(SseEmitter.event().name("delta").data(delta));
-                            } catch (IOException e) {
-                                // 客户端断开，忽略即可，让管线继续跑完以便落库
-                                log.debug("SSE 推送失败（客户端可能已断开）");
-                            }
-                        });
+                        dto.getPresetId(), userId,
+                        delta -> push(emitter, "delta", delta),
+                        tool -> push(emitter, "tool", tool));
                 emitter.send(SseEmitter.event().name("done").data(vo));
                 emitter.complete();
             } catch (Exception e) {
@@ -105,5 +100,19 @@ public class ChatController {
         worker.start();
 
         return emitter;
+    }
+
+    /**
+     * 推一帧。
+     *
+     * <p>客户端断开后 {@code emitter.send} 会抛 IOException，吞掉就行——
+     * 管线要继续跑完，否则这条回答不落库，学生切回来就看不到历史了。
+     */
+    private void push(SseEmitter emitter, String event, String data) {
+        try {
+            emitter.send(SseEmitter.event().name(event).data(data));
+        } catch (IOException e) {
+            log.debug("SSE 推送失败（客户端可能已断开）");
+        }
     }
 }
