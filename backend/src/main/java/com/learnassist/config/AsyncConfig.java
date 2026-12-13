@@ -9,9 +9,14 @@ import java.util.concurrent.Executor;
 
 /**
  * 异步执行器。文档解析走这里，避免上传请求被解析拖住。
+ *
+ * <p>{@code @EnableAsync(order = 0)} 把异步代理放到代理链最外层：
+ * 默认它与事务代理同为最低优先级，先后不确定，于是
+ * {@link ChunkVectorIndexingAspect} 有几率在任务刚提交、还没开始解析时就触发，
+ * 那次索引必然算到空知识块。把异步钉在最外层，内层的切面看到的才是解析后的真实数据。
  */
 @Configuration
-@EnableAsync
+@EnableAsync(order = 0)
 public class AsyncConfig {
 
     @Bean("ingestExecutor")

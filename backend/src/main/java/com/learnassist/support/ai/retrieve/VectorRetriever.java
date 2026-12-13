@@ -20,10 +20,21 @@ import org.springframework.stereotype.Component;
 import java.util.List;
 
 /**
- * 向量检索。**可选能力**：没配 EMBED 端点、或库里没有向量时返回空列表，
- * 由 {@link RetrieverRouter} 降级到关键词检索。
+ * 向量检索入口。按"外部优先、本地兜底"选通道。
  *
- * <p>这样系统不会因为"用户没配向量模型"而不可用——向量是增强，不是前提。
+ * <p>降级链（{@link RetrieverRouter} 从这里往下走）：
+ * <ol>
+ *   <li>用户配了 scope=EMBED 的端点 → 用外部嵌入模型；</li>
+ *   <li>没配、调不通、或外部向量维度对不上库里的列 → {@link LocalVectorRetriever}
+ *       用本地哈希向量；</li>
+ *   <li>本地也算不出来（空问题、纯标点）→ 返回空，由路由落到关键词。</li>
+ * </ol>
+ *
+ * <p>为什么外部那档还要校验维度：{@code document_embedding.embedding} 是
+ * {@code vector(1536)}，而常见嵌入模型的维度并不一致
+ * （text-embedding-3-large 3072、通义 v3 1024、GLM 2048）。
+ * 维度不符时拿它去查 pgvector 会直接报错，而且根本不会命中任何已存向量，
+ * 所以这里直接换本地通道，而不是把异常抛给上层。
  */
 @Slf4j
 @Component
@@ -37,6 +48,7 @@ public class VectorRetriever implements Retriever {
     private final DocumentChunkMapper chunkMapper;
     private final EndpointResolver resolver;
     private final EmbeddingClient embeddingClient;
+    private final LocalVectorRetriever localRetriever;
 
     @Override
     public String name() {
@@ -46,20 +58,33 @@ public class VectorRetriever implements Retriever {
     @Override
     public List<RetrievalHit> retrieve(PipelineContext ctx, int limit) {
         ResolvedEndpoint embedEndpoint = resolveEmbedEndpoint(ctx.getUserId());
-        if (embedEndpoint == null) {
-            log.debug("没有可用的 EMBED 端点，向量检索跳过");
-            return List.of();
+        if (embedEndpoint != null) {
+            List<RetrievalHit> hits = retrieveByEndpoint(ctx, embedEndpoint, limit);
+            if (!hits.isEmpty()) {
+                return hits;
+            }
         }
+        return localRetriever.retrieve(ctx, limit);
+    }
 
+    /** 走外部嵌入模型。任何一步不成立都返回空，让上层落到本地通道 */
+    private List<RetrievalHit> retrieveByEndpoint(PipelineContext ctx,
+                                                 ResolvedEndpoint endpoint, int limit) {
         try {
-            float[] vec = embeddingClient.embed(ctx.getQuestion(), embedEndpoint);
+            float[] vec = embeddingClient.embed(ctx.getQuestion(), endpoint);
+            if (vec == null || vec.length != LocalEmbeddingModel.DIM) {
+                log.debug("EMBED 端点 {} 返回 {} 维，与向量列（{} 维）不一致，改用本地向量",
+                        endpoint.modelKey(), vec == null ? 0 : vec.length, LocalEmbeddingModel.DIM);
+                return List.of();
+            }
             List<RetrievalHit> hits = chunkMapper.searchByVector(
-                    ctx.getUserId(), toVectorLiteral(vec), embedEndpoint.modelKey(), limit);
-            log.debug("向量检索命中 {} 条（模型 {}）", hits.size(), embedEndpoint.modelKey());
+                    ctx.getUserId(), LocalEmbeddingModel.toPgLiteral(vec),
+                    endpoint.modelKey(), limit);
+            log.debug("向量检索命中 {} 条（模型 {}）", hits.size(), endpoint.modelKey());
             return hits;
         } catch (Exception e) {
             // 向量检索是增强项，失败不该拖垮整条回答
-            log.warn("向量检索失败，交给关键词兜底：{}", e.getMessage());
+            log.warn("外部向量检索失败，改用本地向量：{}", e.getMessage());
             return List.of();
         }
     }
@@ -91,17 +116,5 @@ public class VectorRetriever implements Retriever {
             }
         }
         return null;
-    }
-
-    /** float[] → pgvector 的 '[1,2,3]' 字面量 */
-    private String toVectorLiteral(float[] vec) {
-        StringBuilder sb = new StringBuilder("[");
-        for (int i = 0; i < vec.length; i++) {
-            if (i > 0) {
-                sb.append(",");
-            }
-            sb.append(vec[i]);
-        }
-        return sb.append("]").toString();
     }
 }

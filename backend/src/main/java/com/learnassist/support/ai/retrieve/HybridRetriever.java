@@ -18,6 +18,11 @@ import java.util.Map;
  * RRF 只看排名不看分数，天然规避这个问题。
  *
  * <p>公式：score(d) = Σ 1 / (k + rank_i)，k 取 60（业界常用值）。
+ *
+ * <p>两路都要有结果才有融合的意义。向量那一路交给 {@link VectorRetriever}：
+ * 它内部先试外部 EMBED 端点，不行就用 {@link LocalVectorRetriever} 的本地向量，
+ * 所以"没配端点"不再等于"向量路是空的"。只有本地也算不出来时，
+ * 才会退化成"只有关键词"的单路检索。
  */
 @Slf4j
 @Component
