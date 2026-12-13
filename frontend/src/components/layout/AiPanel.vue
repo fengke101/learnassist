@@ -9,9 +9,20 @@ import { anchorToQuery, formatUsage, helpLevelText } from '@/utils/doc'
 import { errorText, toast } from '@/utils/feedback'
 import type { ChatMessage, Citation, Conversation, HelpLevel } from '@/types/models'
 
+/** 移动端以全屏抽屉方式打开（桌面忽略） */
+const props = withDefaults(defineProps<{ drawer?: boolean }>(), { drawer: false })
+
+const emit = defineEmits<{ (e: 'close'): void }>()
+
 const router = useRouter()
 const layout = useLayoutStore()
 const draft = ref('')
+
+/** 桌面是收起面板，移动端抽屉里是关闭整个抽屉 */
+function onCollapse() {
+  if (props.drawer) emit('close')
+  else layout.toggleAi()
+}
 
 const { data: conversations } = useAsync<Conversation[]>(() => conversationApi.list(), [])
 
@@ -117,12 +128,16 @@ function openCitation(c: Citation) {
 }
 </script>
 <template>
-  <aside class="ai">
+  <aside class="ai" :class="{ 'is-open': drawer }">
     <div class="ai__head">
       <span class="ai__title">AI 学习助手</span>
       <span v-if="activeConversation" class="ai__badge">{{ activeConversation.title }}</span>
-      <button class="ai__collapse" title="收起 AI 面板" @click="layout.toggleAi()">
-        <AppIcon name="chevron-right" :size="15" />
+      <button
+        class="ai__collapse"
+        :title="drawer ? '关闭 AI 面板' : '收起 AI 面板'"
+        @click="onCollapse"
+      >
+        <AppIcon :name="drawer ? 'x' : 'chevron-right'" :size="15" />
       </button>
     </div>
 
@@ -286,6 +301,86 @@ function openCitation(c: Citation) {
     display: flex;
     align-items: center;
     gap: 5px;
+  }
+}
+
+/* 768px ~ 1099px：AI 面板收窄到 300 */
+@media (min-width: 768px) and (max-width: 1099.98px) {
+  .ai {
+    width: 300px;
+  }
+}
+
+/* 768px 以下：AI 面板变成全屏抽屉，由顶栏按钮唤起 */
+@media (max-width: 767.98px) {
+  .ai {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: auto;
+    z-index: 150;
+    width: 100%;
+    max-width: 100vw;
+    transform: translateX(100%);
+    transition: transform 0.24s ease;
+
+    &.is-open {
+      transform: none;
+    }
+
+    &__head {
+      flex: 0 0 48px;
+      padding: 0 8px 0 14px;
+    }
+
+    &__collapse {
+      width: var(--tap, 44px);
+      height: var(--tap, 44px);
+      flex: 0 0 var(--tap, 44px);
+    }
+
+    &__body {
+      padding: 14px;
+    }
+
+    &__foot {
+      padding: 10px 12px calc(12px + var(--safe-b, 0px));
+    }
+  }
+
+  /* 内联引用 chip 用 36px 折中：再高会把消息气泡撑得很难读 */
+  .chip {
+    min-height: 36px;
+    height: auto;
+    padding: 0 10px;
+    font-size: 11.5px;
+  }
+
+  .composer {
+    textarea {
+      font-size: 14px;
+    }
+
+    &__send {
+      width: var(--tap, 44px);
+      height: var(--tap, 44px);
+    }
+  }
+
+  .mode {
+    height: var(--tap, 44px);
+
+    &__sel {
+      height: 100%;
+      font-size: 13px;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai {
+    transition: none;
   }
 }
 

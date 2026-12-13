@@ -42,7 +42,7 @@ function toggleDrawer() {
 </script>
 
 <template>
-  <footer class="taskbar">
+  <footer class="taskbar" :class="{ 'is-empty': !tasks.length }">
     <template v-if="primary">
       <AppIcon name="refresh" :size="15" class="taskbar__spin" />
       <span class="taskbar__text">
@@ -298,6 +298,53 @@ function toggleDrawer() {
   }
   100% {
     background-position: -200% 0;
+  }
+}
+/* ============ 768px 以下：任务条压在底部 tab bar 上方 ============ */
+@media (max-width: 767.98px) {
+  .taskbar {
+    gap: 6px;
+    padding: 0 8px;
+
+    /* 没有后台任务时整条收起，把屏幕高度还给正文（桌面仍保留状态条） */
+    &.is-empty {
+      display: none;
+    }
+
+    &__text {
+      font-size: 11px;
+    }
+
+    &__bar {
+      display: none;
+    }
+
+    &__toggle {
+      width: var(--tap, 44px);
+      height: var(--tap, 44px);
+    }
+  }
+
+  /* 抽屉挂在任务条正上方，宽度铺满 */
+  .drawer {
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    width: auto;
+    max-height: 50vh;
+    border-radius: 10px 10px 0 0;
+  }
+
+  .task {
+    padding: 10px;
+
+    &__title {
+      font-size: 13px;
+    }
+
+    &__bar {
+      margin-top: 7px;
+    }
   }
 }
 </style>

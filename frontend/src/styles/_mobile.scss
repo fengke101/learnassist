@@ -1,0 +1,68 @@
+/**
+ * 移动端 / 平板断点适配层。
+ *
+ * 断点划分（各组件 scoped 样式里的媒体查询与这里一一对应）：
+ *   >= 1100px         完整五区：rail 62 / sidebar 260 / main 1fr / AI 380 / taskbar 36
+ *   768px ~ 1099.98px sidebar 收窄到 200、AI 面板收窄到 300，其余不变
+ *   < 768px           rail 转底部 tab bar，sidebar / AI 面板转抽屉，main 单列全宽
+ *
+ * 这里只放跨组件的全局规则和移动端尺寸变量；组件自身的断点写在各自 <style scoped> 里。
+ */
+@media (max-width: 767.98px) {
+  :root {
+    --nav-h: 56px; /* 底部 tab bar 高度，不含安全区 */
+    --taskbar-h: 44px; /* 任务条在移动端撑到 44，配合触控热区 */
+    --tap: 44px; /* 触控热区下限 */
+    --safe-b: env(safe-area-inset-bottom, 0px);
+  }
+
+  /* 正文基线 13px -> 14px，手机上不至于过小 */
+  body {
+    font-size: 14px;
+  }
+
+  /* 通用可点元素撑到 44x44（布局组件的热区写在各自 scoped 里） */
+  .btn,
+  .sn-item,
+  .sn-new,
+  .sn-head__btn {
+    min-height: var(--tap);
+  }
+
+  .sn-head__btn {
+    min-width: var(--tap);
+  }
+
+  .btn {
+    padding-inline: 14px;
+    font-size: 13px;
+  }
+
+  .btn--sm {
+    font-size: 12.5px;
+  }
+
+  /* 与正文同步抬一档的辅助文本 */
+  .sn-head,
+  .page-head__sub,
+  .empty__desc {
+    font-size: 13px;
+  }
+
+  .sn-item,
+  .sn-new {
+    font-size: 13.5px;
+  }
+
+  /* 内容不撑破视口：图片/视频等比缩放，长串可断行 */
+  .layout__main img,
+  .layout__main video,
+  .layout__main canvas {
+    max-width: 100%;
+    height: auto;
+  }
+
+  .layout__main {
+    overflow-wrap: break-word;
+  }
+}

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { useTheme } from '@/composables/useTheme'
 import { useAuthStore } from '@/stores/auth'
+import { useLayoutStore } from '@/stores/layout'
 import { documentApi } from '@/api/modules/document'
 import { courseApi } from '@/api/modules/course'
 import { searchApi } from '@/api/modules/search'
@@ -14,6 +15,12 @@ const route = useRoute()
 const router = useRouter()
 const { current, THEMES, apply, init } = useTheme()
 const auth = useAuthStore()
+const layout = useLayoutStore()
+
+const emit = defineEmits<{ (e: 'open-ai'): void }>()
+
+/** 移动端（<768px）顶栏放不下操作区，收进「更多」浮层 */
+const moreOpen = ref(false)
 
 /* ---------------- 头像菜单 ---------------- */
 const userMenuOpen = ref(false)
@@ -168,6 +175,7 @@ function closePanels(e: MouseEvent) {
   if (!el.closest('.search-wrap')) searchOpen.value = false
   if (!el.closest('.course-wrap')) courseOpen.value = false
   if (!el.closest('.avatar-wrap')) userMenuOpen.value = false
+  if (!el.closest('.actions')) moreOpen.value = false
 }
 
 onMounted(() => {
@@ -198,7 +206,7 @@ onBeforeUnmount(() => {
       <span class="ctx__save">已保存</span>
     </div>
 
-    <div class="actions">
+    <div class="actions" :class="{ 'is-open': moreOpen }">
       <button class="tbtn" :disabled="creating" @click="onCreate">
         <AppIcon name="plus" :size="14" :stroke-width="2.2" />
         {{ creating ? '创建中…' : '新建' }}
@@ -209,6 +217,11 @@ onBeforeUnmount(() => {
         {{ uploading ? `上传中 ${uploadPercent}%` : '上传资料' }}
       </button>
       <input ref="fileInput" type="file" class="hidden-input" @change="onFilePicked" />
+
+      <RouterLink to="/help" class="tbtn tbtn--mobile" @click="moreOpen = false">
+        <AppIcon name="help" :size="14" />
+        帮助中心
+      </RouterLink>
 
       <div class="course-wrap">
         <button class="tbtn" @click.stop="courseOpen = !courseOpen">
@@ -262,6 +275,26 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
+      <!-- 移动端专用：唤起 AI 面板抽屉 / 操作区浮层 -->
+      <button
+        v-if="layout.aiAvailable"
+        type="button"
+        class="icon-btn icon-btn--mobile"
+        title="打开 AI 助手"
+        @click="emit('open-ai')"
+      >
+        <AppIcon name="spark" :size="16" />
+      </button>
+
+      <button
+        type="button"
+        class="icon-btn icon-btn--mobile"
+        title="更多操作"
+        @click.stop="moreOpen = !moreOpen"
+      >
+        <AppIcon name="menu" :size="16" />
+      </button>
+
       <div ref="themeWrap" class="theme">
         <button class="icon-btn" title="切换配色主题" @click.stop="themeOpen = !themeOpen">
           <AppIcon name="palette" :size="16" />
@@ -288,7 +321,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <RouterLink to="/help" class="icon-btn" title="帮助">
+      <RouterLink to="/help" class="icon-btn icon-btn--help" title="帮助">
         <AppIcon name="help" :size="16" />
       </RouterLink>
 
@@ -785,6 +818,116 @@ onBeforeUnmount(() => {
   &__tick {
     color: var(--primary);
     flex: 0 0 13px;
+  }
+}
+/* 移动端专用按钮，桌面上不出现 */
+.icon-btn--mobile,
+.tbtn--mobile {
+  display: none;
+}
+
+/* ============ 768px 以下：顶栏只留 品牌标 / 搜索 / AI / 更多 / 头像 ============ */
+@media (max-width: 767.98px) {
+  .topbar {
+    position: relative;
+    gap: 8px;
+    padding: 0 8px;
+  }
+
+  /* 页面标题各页自己有 page-head，顶栏这块在手机上是纯占位 */
+  .brand__name,
+  .ctx,
+  .vsep,
+  .theme,
+  .icon-btn--help {
+    display: none;
+  }
+
+  .search-wrap {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .search,
+  .search.is-open {
+    width: 100%;
+    height: 36px;
+  }
+
+  /* 搜索结果直接铺满屏宽，别挂在窄输入框上 */
+  .search-pop {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    top: 52px;
+    width: auto;
+    max-height: 60vh;
+  }
+
+  .tools {
+    gap: 4px;
+  }
+
+  .icon-btn {
+    width: var(--tap, 44px);
+    height: var(--tap, 44px);
+  }
+
+  .icon-btn--mobile {
+    display: grid;
+  }
+
+  .tbtn--mobile {
+    display: flex;
+  }
+
+  .avatar {
+    width: var(--tap, 44px);
+    height: var(--tap, 44px);
+    font-size: 13px;
+  }
+
+  /* 新建 / 上传资料 / 导入课程 收进「更多」浮层，省下顶栏宽度 */
+  .actions {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 8px;
+    left: 8px;
+    margin-left: 0;
+    display: none;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    padding: 6px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    box-shadow: var(--sh-2);
+    z-index: 130;
+
+    &.is-open {
+      display: flex;
+    }
+
+    .tbtn {
+      width: 100%;
+      height: var(--tap, 44px);
+      justify-content: flex-start;
+      padding: 0 10px;
+      font-size: 13.5px;
+    }
+  }
+
+  .course-wrap {
+    width: 100%;
+  }
+
+  /* 浮层里不再弹出二级浮层，直接内联展开 */
+  .course-pop {
+    position: static;
+    width: 100%;
+    margin-top: 6px;
+    box-shadow: none;
   }
 }
 </style>
