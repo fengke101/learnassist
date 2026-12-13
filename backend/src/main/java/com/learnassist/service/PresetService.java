@@ -7,9 +7,11 @@ import com.learnassist.model.vo.PresetVO;
 import java.util.List;
 
 /**
- * 对话预设。
+ * 对话预设（人设）。
  *
- * <p>预设只影响「帮助强度 + 请求参数」，系统提示词固定在提示组装层，不对外开放。
+ * <p>人设只包含说话风格与引导方式，不绑定模型参数，也不绑定工具集——
+ * 采样参数在导出的包里单独放 modelParams。
+ * 系统提示词固定在提示组装层，不对外开放。
  */
 public interface PresetService {
 

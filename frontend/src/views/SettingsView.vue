@@ -681,60 +681,74 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
         </div>
 
         <div class="preset-form__body">
-          <label class="field">
-            <span>名称</span>
-            <input v-model="presetForm.name" class="input" placeholder="给这套说话方式起个名字" />
-          </label>
+          <div class="preset-form__group">
+            <div class="preset-form__group-head">
+              <span class="preset-form__group-title">人设</span>
+              <small class="hint">说话风格与引导方式，导出分享的就是这一组</small>
+            </div>
 
-          <label class="field">
-            <span>说明</span>
-            <input v-model="presetForm.description" class="input" placeholder="一句话描述适用场景" />
-          </label>
-
-          <label class="field">
-            <span>帮助强度</span>
-            <select v-model="presetForm.helpLevel" class="input">
-              <option v-for="o in HELP_LEVEL_OPTIONS" :key="o.value" :value="o.value">
-                {{ o.label }}
-              </option>
-            </select>
-          </label>
-
-          <label class="field">
-            <span>提示词（角色与风格）</span>
-            <textarea
-              v-model="presetForm.prompt"
-              class="input preset-form__area"
-              rows="7"
-              placeholder="例如：你是苏格拉底式的引导者。永远不要直接给出答案……"
-            />
-            <small class="hint">上面那段保护规则会自动拼在你的提示词前面，不需要重复写</small>
-          </label>
-
-          <div class="preset-form__row">
             <label class="field">
-              <span>temperature</span>
-              <input v-model="presetForm.temperature" class="input" placeholder="0.7" />
+              <span>名称</span>
+              <input v-model="presetForm.name" class="input" placeholder="给这套说话方式起个名字" />
             </label>
+
             <label class="field">
-              <span>max_tokens</span>
-              <input v-model="presetForm.maxTokens" class="input" placeholder="1024" />
+              <span>说明</span>
+              <input v-model="presetForm.description" class="input" placeholder="一句话描述适用场景" />
             </label>
+
+            <label class="field">
+              <span>帮助强度</span>
+              <select v-model="presetForm.helpLevel" class="input">
+                <option v-for="o in HELP_LEVEL_OPTIONS" :key="o.value" :value="o.value">
+                  {{ o.label }}
+                </option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>提示词（角色与风格）</span>
+              <textarea
+                v-model="presetForm.prompt"
+                class="input preset-form__area"
+                rows="7"
+                placeholder="例如：你是苏格拉底式的引导者。永远不要直接给出答案……"
+              />
+              <small class="hint">上面那段保护规则会自动拼在你的提示词前面，不需要重复写</small>
+            </label>
+
+            <div class="preset-form__row">
+              <label class="field">
+                <span>重复提问阈值</span>
+                <input v-model="presetForm.ruleThreshold" class="input" placeholder="0.6" />
+              </label>
+              <label class="field">
+                <span>回看轮数</span>
+                <input v-model="presetForm.ruleWindow" class="input" placeholder="4" />
+              </label>
+            </div>
+            <small class="hint">
+              阈值越低越早判定为「反复追问」，于是更早把帮助降成提示。留空用默认值 0.6 / 4。
+            </small>
           </div>
 
-          <div class="preset-form__row">
-            <label class="field">
-              <span>重复提问阈值</span>
-              <input v-model="presetForm.ruleThreshold" class="input" placeholder="0.6" />
-            </label>
-            <label class="field">
-              <span>回看轮数</span>
-              <input v-model="presetForm.ruleWindow" class="input" placeholder="4" />
-            </label>
+          <div class="preset-form__group">
+            <div class="preset-form__group-head">
+              <span class="preset-form__group-title">模型参数（可选）</span>
+              <small class="hint">这两项只影响模型采样，不属于人设，分享人设时不会带上</small>
+            </div>
+
+            <div class="preset-form__row">
+              <label class="field">
+                <span>temperature</span>
+                <input v-model="presetForm.temperature" class="input" placeholder="0.7" />
+              </label>
+              <label class="field">
+                <span>max_tokens</span>
+                <input v-model="presetForm.maxTokens" class="input" placeholder="1024" />
+              </label>
+            </div>
           </div>
-          <small class="hint">
-            阈值越低越早判定为「反复追问」，于是更早把帮助降成提示。留空用默认值 0.6 / 4。
-          </small>
 
           <div class="preset-form__actions">
             <button class="btn btn--primary" :disabled="savingPreset" @click="savePreset">
@@ -1348,6 +1362,28 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
     flex-direction: column;
     gap: 12px;
     max-width: 560px;
+  }
+
+  /* 人设 / 模型参数两组分开，采样参数不再混在人设里 */
+  &__group {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+
+  &__group-head {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  &__group-title {
+    font-size: 12.5px;
+    font-weight: 600;
   }
 
   &__area {

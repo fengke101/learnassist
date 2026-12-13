@@ -28,8 +28,14 @@ export interface Preset {
   mine?: boolean
 }
 
-/** 可导出、可导入、可分享的完整预设包 */
+/**
+ * 可导出、可导入、可分享的完整预设包。
+ *
+ * 人设部分（prompt / helpLevel / rules）才是「人设」；
+ * 采样参数单独放在 modelParams 里，分享人设时可以不带上。
+ */
 export interface PresetPackage {
+  /** learnassist.preset/v2；v1 旧包后端仍能导入 */
   format: string
   code?: string
   name: string
@@ -38,7 +44,11 @@ export interface PresetPackage {
   version?: string
   helpLevel?: string
   prompt?: string
+  /** 模型采样参数：temperature / max_tokens 等，不属于人设 */
+  modelParams?: Record<string, unknown>
+  /** v1 旧包的混合参数（采样参数 + rules.*）；导出不再写，只用于兼容旧文件 */
   params?: Record<string, unknown>
+  /** 干预规则，key 不含 rules. 前缀 */
   rules?: Record<string, unknown>
   tags?: string
   /** 导出时写入的来源 id，导入时后端据此给源包累计安装数 */

@@ -34,6 +34,9 @@ public class PresetServiceImpl extends ServiceImpl<LlmPresetMapper, LlmPreset>
 
     private static final String SCOPE = "CHAT";
 
+    /** 预设参数里 rules. 前缀的那些属于干预规则，其余是模型采样参数 */
+    private static final String RULE_PREFIX = "rules.";
+
     private final LlmPresetItemMapper itemMapper;
 
     @Override
@@ -187,18 +190,14 @@ public class PresetServiceImpl extends ServiceImpl<LlmPresetMapper, LlmPreset>
         pkg.setTags(p.getTags());
         pkg.setSourceId(p.getId());
 
-        // rules.* 单独放一份，导入端可以不去猜前缀
-        Map<String, Object> plain = new LinkedHashMap<>();
+        // 人设带走 rules.*，采样参数单独放 modelParams：
+        // 导入端不用猜前缀，别人分享人设时也能把它们摘掉
+        Map<String, Object> modelParams = new LinkedHashMap<>();
         Map<String, Object> rules = new LinkedHashMap<>();
-        params.forEach((k, v) -> {
-            if (k.startsWith("rules.")) {
-                rules.put(k.substring("rules.".length()), v);
-            } else {
-                plain.put(k, v);
-            }
-        });
-        pkg.setParams(plain);
+        splitParams(params, modelParams, rules);
+        pkg.setModelParams(modelParams);
         pkg.setRules(rules);
+        // v1 的 params 字段留空，@JsonInclude 不会把它写进导出的包
         return pkg;
     }
 
@@ -208,9 +207,13 @@ public class PresetServiceImpl extends ServiceImpl<LlmPresetMapper, LlmPreset>
         if (pkg == null || pkg.getName() == null || pkg.getName().isBlank()) {
             throw new BizException(ErrorCode.PARAM_INVALID, "这个预设包没有名字，无法导入");
         }
-        if (pkg.getFormat() != null && !PresetPackage.FORMAT.equals(pkg.getFormat())) {
+        if (pkg.getFormat() != null
+                && !PresetPackage.FORMAT.equals(pkg.getFormat())
+                && !PresetPackage.LEGACY_FORMAT.equals(pkg.getFormat())) {
             throw new BizException(ErrorCode.PARAM_INVALID,
-                    "预设包格式不兼容：" + pkg.getFormat() + "，当前支持 " + PresetPackage.FORMAT);
+                    "预设包格式不兼容：" + pkg.getFormat()
+                            + "，当前支持 " + PresetPackage.FORMAT
+                            + "（兼容 " + PresetPackage.LEGACY_FORMAT + "）");
         }
 
         LlmPreset p = new LlmPreset();
@@ -232,13 +235,7 @@ public class PresetServiceImpl extends ServiceImpl<LlmPresetMapper, LlmPreset>
         p.setCreatedAt(OffsetDateTime.now());
         save(p);
 
-        Map<String, Object> stored = new LinkedHashMap<>();
-        if (pkg.getParams() != null) {
-            stored.putAll(pkg.getParams());
-        }
-        if (pkg.getRules() != null) {
-            pkg.getRules().forEach((k, v) -> stored.put("rules." + k, v));
-        }
+        Map<String, Object> stored = flattenPackageParams(pkg);
         saveParams(p.getId(), stored);
 
         // 给来源包累计安装数，失败不影响导入本身
@@ -332,6 +329,55 @@ public class PresetServiceImpl extends ServiceImpl<LlmPresetMapper, LlmPreset>
             item.setValueText(String.valueOf(v));
             itemMapper.insert(item);
         });
+    }
+
+    /**
+     * 把扁平的预设参数拆成「模型采样参数 + 干预规则」两块。
+     *
+     * <p>与 {@code ChatServiceImpl#applyPreset} 同一套规则：rules. 前缀的给干预规则，
+     * 其余是能直接发进模型请求的采样参数。
+     */
+    private void splitParams(Map<String, Object> flat,
+                             Map<String, Object> modelParams,
+                             Map<String, Object> rules) {
+        if (flat == null) {
+            return;
+        }
+        flat.forEach((k, v) -> {
+            if (k == null) {
+                return;
+            }
+            if (k.startsWith(RULE_PREFIX)) {
+                rules.put(k.substring(RULE_PREFIX.length()), v);
+            } else {
+                modelParams.put(k, v);
+            }
+        });
+    }
+
+    /**
+     * 把包里的参数摊平回 llm_preset_item 的扁平 key。
+     *
+     * <p>兼容 v1 旧包：它的 params 是混装的，rules.* 归规则、其余归采样参数；
+     * v2 的显式字段优先于从 v1 params 里猜出来的。
+     */
+    private Map<String, Object> flattenPackageParams(PresetPackage pkg) {
+        Map<String, Object> modelParams = new LinkedHashMap<>();
+        Map<String, Object> rules = new LinkedHashMap<>();
+
+        if (pkg.getParams() != null) {
+            splitParams(pkg.getParams(), modelParams, rules);
+        }
+        if (pkg.getModelParams() != null) {
+            modelParams.putAll(pkg.getModelParams());
+        }
+        if (pkg.getRules() != null) {
+            rules.putAll(pkg.getRules());
+        }
+
+        Map<String, Object> stored = new LinkedHashMap<>(modelParams);
+        rules.forEach((k, v) -> stored.put(RULE_PREFIX + k, v));
+        return stored;
     }
 
     private PresetVO toVO(LlmPreset p, Map<String, Object> params, Long userId) {
