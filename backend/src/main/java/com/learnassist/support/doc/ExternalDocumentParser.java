@@ -13,12 +13,15 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * 靠外部服务完成的解析器（OCR / ASR）的公共骨架。
  *
- * <p>端点从配置项读（如 {@code learnassist.ingest.ocr-endpoint}），约定是：
- * POST 原始文件字节，返回 {@code {"pages":[{"pageNo":1,"paragraphs":["..."]}]}}。
+ * <p>端点有两种来源：启动期固定读 yml（{@code learnassist.ingest.ocr-endpoint}），
+ * 或运行时读数据库（ASR 端点由设置页写入 app_config）。两者都用 {@link Supplier}
+ * 表达，固定值只是「每次都返回同一个串」的特例，子类不必关心区别。
+ * 约定是：POST 原始文件字节，返回 {@code {"pages":[{"pageNo":1,"paragraphs":["..."]}]}}。
  * 用 JDK 自带的 HttpClient，不引额外 HTTP 库。
  *
  * <p>端点没配时抛带中文说明的异常。ParseWorker 会把它写进 error_message，
@@ -38,21 +41,29 @@ public abstract class ExternalDocumentParser implements DocumentParser {
             .build();
 
     private final String kind;
-    private final String endpoint;
-    private final String configKey;
+    private final Supplier<String> endpoint;
+    /** 端点该去哪儿配，只用于报错文案 */
+    private final String configHint;
 
-    protected ExternalDocumentParser(String kind, String endpoint, String configKey) {
+    /** 固定端点：启动期从 yml 读到的值 */
+    protected ExternalDocumentParser(String kind, String endpoint, String configHint) {
+        this(kind, () -> endpoint, configHint);
+    }
+
+    /** 运行时端点：每次解析问一次来源，改配置不必重启 */
+    protected ExternalDocumentParser(String kind, Supplier<String> endpoint, String configHint) {
         this.kind = kind;
         this.endpoint = endpoint;
-        this.configKey = configKey;
+        this.configHint = configHint;
     }
 
     @Override
     public ParsedDocument parse(Path file) throws Exception {
-        String url = endpoint == null ? "" : endpoint.trim();
+        String configured = endpoint.get();
+        String url = configured == null ? "" : configured.trim();
         if (url.isEmpty()) {
-            throw new IllegalStateException("未配置 " + kind + " 端点，请在设置中填写 "
-                    + configKey + " 后重新解析");
+            throw new IllegalStateException("未配置 " + kind + " 端点，请在 " + configHint
+                    + " 中填写后重新解析");
         }
 
         HttpResponse<String> response = post(url, file);
@@ -112,7 +123,9 @@ public abstract class ExternalDocumentParser implements DocumentParser {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(kind + " 请求被中断", e);
         } catch (IOException e) {
-            throw new IllegalStateException("调用 " + kind + " 端点失败：" + e.getMessage(), e);
+            // ConnectException 这类异常的 message 常常是 null，只写 getMessage 会得到「失败：null」
+            String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            throw new IllegalStateException("调用 " + kind + " 端点失败：" + detail, e);
         }
     }
 

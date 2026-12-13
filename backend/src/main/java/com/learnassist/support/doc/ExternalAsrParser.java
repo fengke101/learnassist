@@ -1,18 +1,20 @@
 package com.learnassist.support.doc;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
 
 /**
  * 音频转写（ASR）。同样依赖外部服务：本地不跑语音模型，端点没配就明确报错。
+ *
+ * <p>端点从 {@link AsrEndpointHolder} 现取（app_config 由设置页写入），
+ * 不再用 {@code @Value} 注入启动期配置，改完配置不用重启。
  */
 @Component
 public class ExternalAsrParser extends ExternalDocumentParser {
 
-    public ExternalAsrParser(@Value("${learnassist.ingest.asr-endpoint:}") String endpoint) {
-        super("ASR", endpoint, "learnassist.ingest.asr-endpoint");
+    public ExternalAsrParser(AsrEndpointHolder endpointHolder) {
+        super("ASR", endpointHolder::endpoint, AsrEndpointHolder.CONFIG_HINT);
     }
 
     @Override

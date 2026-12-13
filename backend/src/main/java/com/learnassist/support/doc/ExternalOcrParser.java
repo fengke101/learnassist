@@ -12,7 +12,7 @@ import java.util.List;
 public class ExternalOcrParser extends ExternalDocumentParser {
 
     public ExternalOcrParser(@Value("${learnassist.ingest.ocr-endpoint:}") String endpoint) {
-        super("OCR", endpoint, "learnassist.ingest.ocr-endpoint");
+        super("OCR", endpoint, "application.yml 的 learnassist.ingest.ocr-endpoint");
     }
 
     @Override

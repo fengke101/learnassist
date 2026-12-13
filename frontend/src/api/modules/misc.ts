@@ -1,0 +1,94 @@
+import { http } from '../client'
+import { pick } from '../config'
+
+/** 设置页里由后端 app_config 托管的配置项 */
+
+export interface AsrEndpointConfig {
+  /** null 表示没配：音频只保存、不转写 */
+  endpoint: string | null
+}
+
+export interface DataSummary {
+  documents: number
+  conversations: number
+  messages: number
+  reviewItems: number
+  presets: number
+}
+
+/** 导出包。只有元信息，不含原始文件 */
+export interface DataExportBundle {
+  format: string
+  exportedAt: string
+  summary: DataSummary
+  documents: Record<string, unknown>[]
+  conversations: Record<string, unknown>[]
+  messages: Record<string, unknown>[]
+  reviewItems: Record<string, unknown>[]
+  presets: Record<string, unknown>[]
+}
+
+const EMPTY_SUMMARY: DataSummary = {
+  documents: 0,
+  conversations: 0,
+  messages: 0,
+  reviewItems: 0,
+  presets: 0,
+}
+
+export const asrConfigApi = {
+  /** 读取已保存的端点 */
+  get(): Promise<AsrEndpointConfig> {
+    return pick({
+      mock: () => ({ endpoint: 'http://localhost:9000/asr' }),
+      empty: () => ({ endpoint: null }),
+      api: () => http.get<AsrEndpointConfig>('/api/config/asr-endpoint'),
+      delay: 160,
+    })
+  },
+
+  /** 保存端点，空串表示清空 */
+  save(endpoint: string): Promise<AsrEndpointConfig> {
+    return pick({
+      mock: () => ({ endpoint: endpoint.trim() || null }),
+      empty: () => {
+        throw new Error('后端尚未就绪，无法保存语音识别端点')
+      },
+      api: () => http.put<AsrEndpointConfig>('/api/config/asr-endpoint', { endpoint }),
+      delay: 320,
+    })
+  },
+}
+
+export const dataExportApi = {
+  /** 各类数据条数，导出前给用户确认 */
+  summary(): Promise<DataSummary> {
+    return pick({
+      mock: () => ({ documents: 12, conversations: 3, messages: 88, reviewItems: 40, presets: 2 }),
+      empty: () => EMPTY_SUMMARY,
+      api: () => http.get<DataSummary>('/api/data/export/summary'),
+      delay: 200,
+    })
+  },
+
+  /** 导出全部数据，返回打包好的 JSON */
+  exportAll(): Promise<DataExportBundle> {
+    return pick({
+      mock: () => ({
+        format: 'learnassist.data/v1',
+        exportedAt: new Date().toISOString(),
+        summary: EMPTY_SUMMARY,
+        documents: [],
+        conversations: [],
+        messages: [],
+        reviewItems: [],
+        presets: [],
+      }),
+      empty: () => {
+        throw new Error('后端尚未就绪，无法导出数据')
+      },
+      api: () => http.post<DataExportBundle>('/api/data/export'),
+      delay: 800,
+    })
+  },
+}

@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { llmConfigApi } from '@/api/modules/llmConfig'
+import { asrConfigApi, dataExportApi, type DataSummary } from '@/api/modules/misc'
 import { presetApi, type Preset } from '@/api/modules/preset'
 import { useAsync } from '@/composables/useAsync'
 import { useLayoutStore } from '@/stores/layout'
@@ -17,7 +18,11 @@ import type {
 
 const layout = useLayoutStore()
 // 设置页是表单为主，右侧 AI 面板会挤压双列表单，直接收起
-onMounted(() => layout.setAiAvailable(false))
+onMounted(() => {
+  layout.setAiAvailable(false)
+  void loadAsr()
+  void loadSummary()
+})
 onUnmounted(() => layout.setAiAvailable(true))
 
 const { data: presets, loading: loadingPresets } = useAsync<ProviderPreset[]>(
@@ -398,6 +403,89 @@ async function togglePublishPreset(p: Preset) {
   }
 }
 
+/* ---------------- 语音识别 ---------------- */
+/** 存在后端 app_config，保存后下一份音频立即按新端点转写 */
+const asrEndpoint = ref('')
+const loadingAsr = ref(false)
+const savingAsr = ref(false)
+
+async function loadAsr() {
+  loadingAsr.value = true
+  try {
+    const cfg = await asrConfigApi.get()
+    asrEndpoint.value = cfg.endpoint ?? ''
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    loadingAsr.value = false
+  }
+}
+
+async function saveAsr() {
+  savingAsr.value = true
+  try {
+    const cfg = await asrConfigApi.save(asrEndpoint.value)
+    asrEndpoint.value = cfg.endpoint ?? ''
+    toast.success(cfg.endpoint ? '已保存，下一份音频会用这个端点转写' : '已清空，音频只保存不转写')
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    savingAsr.value = false
+  }
+}
+
+/* ---------------- 导入导出 ---------------- */
+const dataSummary = ref<DataSummary>({
+  documents: 0,
+  conversations: 0,
+  messages: 0,
+  reviewItems: 0,
+  presets: 0,
+})
+const loadingSummary = ref(false)
+const exporting = ref(false)
+
+/** 条数行，模板直接遍历；将来加一类数据只改这里 */
+const summaryRows = computed(() => [
+  { label: '文档', value: dataSummary.value.documents },
+  { label: '对话', value: dataSummary.value.conversations },
+  { label: '消息', value: dataSummary.value.messages },
+  { label: '复习记录', value: dataSummary.value.reviewItems },
+  { label: '人设包', value: dataSummary.value.presets },
+])
+
+async function loadSummary() {
+  loadingSummary.value = true
+  try {
+    dataSummary.value = await dataExportApi.summary()
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    loadingSummary.value = false
+  }
+}
+
+/** 打包成 .json 下载。只含元信息，原始文件留在服务器上 */
+async function exportAllData() {
+  exporting.value = true
+  try {
+    const bundle = await dataExportApi.exportAll()
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'learnassist-data-' + new Date().toISOString().slice(0, 10) + '.json'
+    a.click()
+    // 立刻 revoke 会让部分浏览器来不及取到内容
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    toast.success('已导出，文件里只有元信息，不含原始文件')
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    exporting.value = false
+  }
+}
+
 const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', ASR: '语音' }
 </script>
 
@@ -759,6 +847,63 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
       </div>
     </section>
 
+    <section id="set-asr" class="card block">
+      <div class="block__head">
+        <span class="block__title">语音识别</span>
+        <span class="block__sub">音频转写走外部 ASR 服务，本地不跑语音模型</span>
+      </div>
+
+      <div class="form">
+        <label class="field">
+          <span>ASR 端点 URL</span>
+          <input
+            v-model="asrEndpoint"
+            class="input input--mono"
+            placeholder="https://your-asr-host/transcribe"
+            :disabled="loadingAsr || savingAsr"
+          />
+          <small class="hint">
+            填了才能解析音频；留空则音频只保存不转写。保存后不必重启，下一份音频即按新端点转写。
+          </small>
+        </label>
+
+        <div class="form__actions">
+          <button class="btn btn--primary" :disabled="savingAsr || loadingAsr" @click="saveAsr">
+            {{ savingAsr ? '保存中…' : '保存' }}
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section id="set-data" class="card block">
+      <div class="block__head">
+        <span class="block__title">导入导出</span>
+        <span class="block__sub">只打元信息，不含原始文件</span>
+        <button class="block__refresh" title="刷新条数" @click="loadSummary">
+          <AppIcon name="refresh" :size="13" />
+        </button>
+      </div>
+
+      <div class="form">
+        <div class="data-stats">
+          <div v-for="row in summaryRows" :key="row.label" class="data-stats__item">
+            <span class="data-stats__num">{{ loadingSummary ? '—' : row.value }}</span>
+            <span class="data-stats__label">{{ row.label }}</span>
+          </div>
+        </div>
+
+        <small class="hint">
+          导出含文档元信息、对话与消息、复习记录、人设包。原始文件体积太大，不打包；导入将在后续版本支持。
+        </small>
+
+        <div class="form__actions">
+          <button class="btn btn--primary" :disabled="exporting" @click="exportAllData">
+            {{ exporting ? '打包中…' : '导出全部数据' }}
+          </button>
+        </div>
+      </div>
+    </section>
+
   </div>
 </template>
 
@@ -943,6 +1088,33 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
 .hint {
   font-size: 10.5px;
   color: var(--muted);
+}
+
+.data-stats {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+
+  &__item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 9px 11px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--card);
+  }
+
+  &__num {
+    font-size: 16px;
+    font-weight: 650;
+    color: var(--text);
+  }
+
+  &__label {
+    font-size: 11px;
+    color: var(--muted);
+  }
 }
 
 .test-err {

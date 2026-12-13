@@ -24,7 +24,7 @@ const groups: { label: string; items: NavItem[] }[] = [
     items: [
       { icon: 'card', label: '模型配置', section: 'set-provider' },
       { icon: 'spark', label: '帮助强度', to: '/profile' },
-      { icon: 'microphone', label: '语音识别', hint: '语音识别配置待后端支持' },
+      { icon: 'microphone', label: '语音识别', section: 'set-asr' },
     ],
   },
   {
@@ -32,7 +32,7 @@ const groups: { label: string; items: NavItem[] }[] = [
     items: [
       { icon: 'palette', label: '外观主题', to: '/profile' },
       { icon: 'shield', label: '隐私与数据', to: '/profile' },
-      { icon: 'upload', label: '导入导出', hint: '导入导出功能待后端支持' },
+      { icon: 'upload', label: '导入导出', section: 'set-data' },
       { icon: 'help', label: '关于', to: '/help' },
     ],
   },
