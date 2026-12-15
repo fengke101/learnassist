@@ -40,6 +40,21 @@ Windows 上也可以直接运行 `start.ps1`（先 `Set-ExecutionPolicy -Scope P
 - 不再需要 Redis：登录态、登录失败计数、找回密码验证码都在进程内（Sa-Token 内存会话 + Caffeine）。
 - 数据持久化在 Docker 卷：`la-pgdata`（数据库）、`la-appdata`（上传的资料 + 本地模型）。
 
+## 多用户在线部署（服务器）
+
+同一套镜像可以切回多用户模式：关掉本地免登录，所有人走注册 / 登录，数据按 `user_id` 隔离。
+
+```bash
+SPRING_PROFILES_ACTIVE=prod docker compose up -d --build
+```
+
+- `SPRING_PROFILES_ACTIVE=prod`（不带 `single`）：`local-login` 接口拒绝（「当前部署未启用本地免登录」），
+  前端未登录会跳到 `/login`。
+- 每个账号的文档、会话、复习、统计、模型配置、预设都按 `user_id` 隔离；拿别人的文档 id 会返回「文档不存在」。
+- 建议前面加 HTTPS 反向代理；同源单端口部署不需要改 CORS，反代换了域名时设 `learnassist.cors.allowed-origins`。
+- 已知限制：语音识别 / OCR / 向量检索的处理方式（`/api/config/*-mode`）与 ASR 端点是**全站共享**的
+  （`app_config` 系统级），多用户时一个用户改了会影响所有人。
+
 ## 本地开发
 
 ```bash

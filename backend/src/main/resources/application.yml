@@ -30,10 +30,11 @@ sa-token:
   token-style: uuid
   is-log: false
 
-# 本地免登录：单机部署打开页面即以本地账号进入（多用户在线部署可设 enabled: false）
+# 本地免登录：默认关闭（线上多用户部署必须关，否则任何人打开页面都会自动进同一个账号）。
+# 单机/本地开发由 dev、single profile 打开（application-dev.yml / application-single.yml）。
 learnassist:
   local-user:
-    enabled: true
+    enabled: false
     username: local
     password: local
 

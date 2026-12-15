@@ -54,11 +54,12 @@ const router = createRouter({
 })
 
 /**
- * 登录守卫。原型阶段不强制登录，只有标了 requiresAuth 的路由才拦截。
- * 接入后端后把 meta.requiresAuth 加到业务页即可整体生效。
+ * 登录守卫：除登录页与标记 public 的路由外，未登录一律跳登录页。
+ * 单机版在 main.ts 挂载前已自动 local-login，不会走到这里；
+ * 多用户在线部署（关闭本地免登录）时，未登录用户会被挡在登录页。
  */
 router.beforeEach(async (to) => {
-  if (to.meta.requiresAuth !== true) return true
+  if (to.name === 'login' || to.meta.public === true) return true
   const { useAuthStore } = await import('@/stores/auth')
   const auth = useAuthStore()
   if (auth.isLoggedIn) return true

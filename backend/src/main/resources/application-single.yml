@@ -1,0 +1,6 @@
+# 单机版附加 profile：和 prod 一起激活（SPRING_PROFILES_ACTIVE=prod,single）。
+# 打开本地免登录——容器里 docker compose 默认就是单机形态。
+# 多用户在线部署：只激活 prod（SPRING_PROFILES_ACTIVE=prod），这项保持关闭。
+learnassist:
+  local-user:
+    enabled: true

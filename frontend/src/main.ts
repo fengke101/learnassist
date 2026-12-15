@@ -13,7 +13,6 @@ const pinia = createPinia()
 const app = createApp(App)
 
 app.use(pinia)
-app.use(router)
 app.use(ElementPlus, { locale: zhCn })
 
 app.config.errorHandler = (err, _instance, info) => {
@@ -30,6 +29,9 @@ async function bootstrap() {
   } catch {
     // 忽略：在线部署或后端未就绪
   }
+  // router 装在这里：它在 install 时就会触发首次导航，必须晚于 localLogin，
+  // 否则单机版会被登录守卫在拿到 token 前踢到 /login
+  app.use(router)
   app.mount('#app')
 }
 

@@ -35,7 +35,8 @@ services:
     ports:
       - "9090:9090"
     environment:
-      SPRING_PROFILES_ACTIVE: prod
+      # 默认单机（prod + single：本地免登录）；多用户在线部署传 SPRING_PROFILES_ACTIVE=prod
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod,single}
       DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: learnassist
