@@ -41,3 +41,5 @@ tmp/
 # 缺了就跑 scripts/fetch-models.sh 拉一次
 frontend/public/ort/
 frontend/public/models/
+# Tesseract OCR：运行时（约 20MB）+ 中文语言包（1.7MB），由 fetch-models.sh 复制
+frontend/public/tesseract/

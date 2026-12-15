@@ -3,8 +3,9 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { documentApi } from '@/api/modules/document'
-import { asrModeApi } from '@/api/modules/misc'
+import { asrModeApi, ocrModeApi } from '@/api/modules/misc'
 import { transcribeAudio } from '@/utils/localAsr'
+import { ocrImage } from '@/utils/localOcr'
 import { useAsync } from '@/composables/useAsync'
 import { useDocFilters } from '@/composables/useDocFilters'
 import { docIcon, docKind, docMeta, formatSize, statusClass, statusText } from '@/utils/doc'
@@ -105,9 +106,10 @@ function setView(v: ViewMode) {
 const fileInput = ref<HTMLInputElement | null>(null)
 const uploading = ref(false)
 const uploadPercent = ref(0)
-/** 当前阶段：本地模式下的音频先转写，再上传文本 */
-const uploadStage = ref<'transcribe' | 'upload' | null>(null)
+/** 当前阶段：本地模式下的音频/图片先在浏览器识别，再上传文本 */
+const uploadStage = ref<'asr' | 'ocr' | 'upload' | null>(null)
 const AUDIO_RE = /\.(mp3|wav|m4a)$/i
+const IMAGE_RE = /\.(png|jpe?g|webp)$/i
 
 function triggerUpload() {
   if (uploading.value) return
@@ -129,7 +131,7 @@ async function onFilePicked(ev: Event) {
       // 取不到模式就按云端走：服务端会用自己的 ASR 端点
       const mode = await asrModeApi.get().then((r) => r.mode).catch(() => 'cloud' as const)
       if (mode === 'local') {
-        uploadStage.value = 'transcribe'
+        uploadStage.value = 'asr'
         const text = await transcribeAudio(file, (p) => {
           if (p.stage === 'download') uploadPercent.value = p.percent
         })
@@ -139,6 +141,20 @@ async function onFilePicked(ev: Event) {
           type: 'text/plain',
         })
         toast.success(`《${file.name}》已在本地转写为文本`)
+      }
+    } else if (IMAGE_RE.test(file.name)) {
+      // 取不到模式就按云端走：服务端会用自己的 OCR 端点
+      const mode = await ocrModeApi.get().then((r) => r.mode).catch(() => 'cloud' as const)
+      if (mode === 'local') {
+        uploadStage.value = 'ocr'
+        const text = await ocrImage(file, (p) => {
+          uploadPercent.value = p
+        })
+        if (!text.trim()) throw new Error('本地 OCR 没有识别出文字')
+        toUpload = new File([text], `${file.name.replace(/\.[^.]+$/, '')}.txt`, {
+          type: 'text/plain',
+        })
+        toast.success(`《${file.name}》已在本地识别为文本`)
       }
     }
 
@@ -292,11 +308,13 @@ function resetAll() {
         <button class="btn btn--primary" :disabled="uploading" @click="triggerUpload">
           <AppIcon name="upload" :size="14" />
           {{
-            uploadStage === 'transcribe'
+            uploadStage === 'asr'
               ? `本地转写 ${uploadPercent}%`
-              : uploading
-                ? `上传中 ${uploadPercent}%`
-                : '上传资料'
+              : uploadStage === 'ocr'
+                ? `本地识别 ${uploadPercent}%`
+                : uploading
+                  ? `上传中 ${uploadPercent}%`
+                  : '上传资料'
           }}
         </button>
         <input ref="fileInput" type="file" class="hidden-input" @change="onFilePicked" />

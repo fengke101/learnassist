@@ -83,6 +83,34 @@ public class ConfigController {
         return ApiResult.ok(m);
     }
 
+    /* ==================== 图片 OCR：本地模型 / 云端 API ==================== */
+
+    /** app_config 里的键。值为 cloud 或 local，空时按 cloud 处理 */
+    public static final String OCR_MODE_KEY = "ingest.ocr-mode";
+
+    @Operation(summary = "读取图片 OCR 处理方式")
+    @GetMapping("/ocr-mode")
+    public ApiResult<Map<String, Object>> getOcrMode() {
+        String mode = appConfigService.getString(OCR_MODE_KEY);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("mode", "local".equals(mode) ? "local" : "cloud");
+        return ApiResult.ok(m);
+    }
+
+    @Operation(summary = "保存图片 OCR 处理方式")
+    @PutMapping("/ocr-mode")
+    public ApiResult<Map<String, Object>> saveOcrMode(@RequestBody Map<String, String> body) {
+        String mode = body == null ? null : body.get("mode");
+        if (!"local".equals(mode) && !"cloud".equals(mode)) {
+            throw new BizException("处理方式只能是 local 或 cloud");
+        }
+        appConfigService.putString(OCR_MODE_KEY, mode,
+                "图片 OCR 处理方式：local 浏览器本地模型 / cloud 外部 OCR 端点");
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("mode", mode);
+        return ApiResult.ok(m);
+    }
+
     /* ==================== 向量检索：本地哈希 / 云端 EMBED 端点 ==================== */
 
     @Operation(summary = "读取向量检索处理方式")

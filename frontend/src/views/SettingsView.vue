@@ -5,9 +5,11 @@ import { llmConfigApi } from '@/api/modules/llmConfig'
 import {
   asrConfigApi,
   asrModeApi,
+  ocrModeApi,
   embeddingModeApi,
   dataExportApi,
   type AsrMode,
+  type OcrMode,
   type DataSummary,
   type EmbeddingMode,
 } from '@/api/modules/misc'
@@ -30,6 +32,7 @@ onMounted(() => {
   layout.setAiAvailable(false)
   void loadAsr()
   void loadAsrMode()
+  void loadOcrMode()
   void loadEmbeddingMode()
   void loadSummary()
 })
@@ -443,6 +446,31 @@ async function pickAsrMode(m: AsrMode) {
     toast.error(errorText(e))
   } finally {
     savingAsrMode.value = false
+  }
+}
+
+const ocrMode = ref<OcrMode>('cloud')
+const savingOcrMode = ref(false)
+
+async function loadOcrMode() {
+  try {
+    ocrMode.value = (await ocrModeApi.get()).mode
+  } catch {
+    ocrMode.value = 'cloud'
+  }
+}
+
+async function pickOcrMode(m: OcrMode) {
+  if (m === ocrMode.value || savingOcrMode.value) return
+  savingOcrMode.value = true
+  try {
+    await ocrModeApi.save(m)
+    ocrMode.value = m
+    toast.success(m === 'local' ? '已切换到本地 OCR 模型' : '已切换到云端 OCR API')
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    savingOcrMode.value = false
   }
 }
 
@@ -989,6 +1017,51 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
           模型权重放同源 <code>public/models/</code>，首次使用前需运行
           <code>scripts/fetch-models.sh</code> 下载约 40 MB，之后走浏览器缓存。
         </p>
+      </div>
+    </section>
+
+    <section id="set-ocr" class="card block">
+      <div class="block__head">
+        <span class="block__title">图片文字识别</span>
+        <span class="block__sub">图片里的字怎么认</span>
+      </div>
+
+      <div class="mode-pick">
+        <button
+          class="mode-card"
+          :class="{ 'is-on': ocrMode === 'cloud' }"
+          :disabled="savingOcrMode"
+          @click="pickOcrMode('cloud')"
+        >
+          <div class="mode-card__head">
+            <span class="mode-card__title">云端 API</span>
+            <span v-if="ocrMode === 'cloud'" class="mode-card__on">当前</span>
+          </div>
+          <p class="mode-card__desc">把图片发给你配置的 OCR 端点识别</p>
+          <ul class="mode-card__pros">
+            <li>识别准确率更高，适合复杂版面</li>
+            <li>不占本地算力和内存</li>
+          </ul>
+          <div class="mode-card__cost">代价：图片会离开本机 · 需要自配端点 · 按服务计费</div>
+        </button>
+
+        <button
+          class="mode-card"
+          :class="{ 'is-on': ocrMode === 'local' }"
+          :disabled="savingOcrMode"
+          @click="pickOcrMode('local')"
+        >
+          <div class="mode-card__head">
+            <span class="mode-card__title">本地模型</span>
+            <span v-if="ocrMode === 'local'" class="mode-card__on">当前</span>
+          </div>
+          <p class="mode-card__desc">在浏览器里跑 Tesseract.js 识别，图片不出本机</p>
+          <ul class="mode-card__pros">
+            <li>图片不出本机，隐私最好</li>
+            <li>不花 API 费用，断网也能识别</li>
+          </ul>
+          <div class="mode-card__cost">代价：中文语言包约 1.7 MB + 运行时约 20 MB，首次加载慢 · 准确率不如云端大模型</div>
+        </button>
       </div>
     </section>
 

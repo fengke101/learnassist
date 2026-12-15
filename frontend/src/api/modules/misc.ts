@@ -89,6 +89,35 @@ export const asrModeApi = {
   },
 }
 
+/** 图片 OCR 的处理方式：浏览器本地模型 / 调外部 OCR 端点 */
+export type OcrMode = 'local' | 'cloud'
+
+export interface OcrModeConfig {
+  mode: OcrMode
+}
+
+export const ocrModeApi = {
+  get(): Promise<OcrModeConfig> {
+    return pick({
+      mock: () => ({ mode: 'cloud' as OcrMode }),
+      empty: () => ({ mode: 'cloud' as OcrMode }),
+      api: () => http.get<OcrModeConfig>('/api/config/ocr-mode'),
+      delay: 120,
+    })
+  },
+
+  save(mode: OcrMode): Promise<OcrModeConfig> {
+    return pick({
+      mock: () => ({ mode }),
+      empty: () => {
+        throw new Error('后端尚未就绪，无法保存处理方式')
+      },
+      api: () => http.put<OcrModeConfig>('/api/config/ocr-mode', { mode }),
+      delay: 280,
+    })
+  },
+}
+
 /** 向量检索的处理方式：服务端本地哈希向量 / 调外部 EMBED 端点 */
 export type EmbeddingMode = 'local' | 'cloud'
 
