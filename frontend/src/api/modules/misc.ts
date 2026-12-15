@@ -147,6 +147,26 @@ export const embeddingModeApi = {
   },
 }
 
+/** 服务端一键下载本地模型权重（写到同源 public/models） */
+export interface LocalModelDownloadResult {
+  dir: string
+  downloaded: string[]
+  skipped: string[]
+}
+
+export const localModelsApi = {
+  downloadWhisper(): Promise<LocalModelDownloadResult> {
+    return pick({
+      mock: () => ({ dir: '(mock)', downloaded: [], skipped: [] }),
+      empty: () => {
+        throw new Error('后端尚未就绪，无法下载本地模型')
+      },
+      api: () => http.post<LocalModelDownloadResult>('/api/config/local-models/whisper/download'),
+      delay: 0,
+    })
+  },
+}
+
 export const dataExportApi = {
   /** 各类数据条数，导出前给用户确认 */
   summary(): Promise<DataSummary> {

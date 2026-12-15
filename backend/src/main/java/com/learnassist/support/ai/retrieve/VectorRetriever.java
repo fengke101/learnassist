@@ -1,17 +1,7 @@
 package com.learnassist.support.ai.retrieve;
 
-import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.learnassist.mapper.DocumentChunkMapper;
-import com.learnassist.mapper.LlmEndpointMapper;
-import com.learnassist.mapper.LlmEndpointModelMapper;
-import com.learnassist.mapper.LlmModelMapper;
-import com.learnassist.mapper.LlmProviderMapper;
-import com.learnassist.model.entity.LlmEndpoint;
-import com.learnassist.model.entity.LlmEndpointModel;
-import com.learnassist.model.entity.LlmModel;
-import com.learnassist.model.entity.LlmProvider;
 import com.learnassist.support.ai.PipelineContext;
-import com.learnassist.support.llm.EndpointResolver;
 import com.learnassist.support.llm.ResolvedEndpoint;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -41,12 +31,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class VectorRetriever implements Retriever {
 
-    private final LlmEndpointMapper endpointMapper;
-    private final LlmEndpointModelMapper endpointModelMapper;
-    private final LlmProviderMapper providerMapper;
-    private final LlmModelMapper modelMapper;
     private final DocumentChunkMapper chunkMapper;
-    private final EndpointResolver resolver;
+    private final EmbedEndpointResolver embedEndpointResolver;
     private final EmbeddingClient embeddingClient;
     private final LocalVectorRetriever localRetriever;
     private final com.learnassist.service.AppConfigService appConfigService;
@@ -64,7 +50,7 @@ public class VectorRetriever implements Retriever {
         if ("local".equalsIgnoreCase(appConfigService.getString(MODE_KEY))) {
             return localRetriever.retrieve(ctx, limit);
         }
-        ResolvedEndpoint embedEndpoint = resolveEmbedEndpoint(ctx.getUserId());
+        ResolvedEndpoint embedEndpoint = embedEndpointResolver.resolve(ctx.getUserId());
         if (embedEndpoint != null) {
             List<RetrievalHit> hits = retrieveByEndpoint(ctx, embedEndpoint, limit);
             if (!hits.isEmpty()) {
@@ -96,32 +82,4 @@ public class VectorRetriever implements Retriever {
         }
     }
 
-    /** 取用户配置的 EMBED 端点并解析成可调用对象 */
-    public ResolvedEndpoint resolveEmbedEndpoint(Long userId) {
-        List<LlmEndpoint> list = endpointMapper.selectList(Wrappers.<LlmEndpoint>lambdaQuery()
-                .eq(LlmEndpoint::getUserId, userId)
-                .eq(LlmEndpoint::getScope, "EMBED")
-                .eq(LlmEndpoint::getStatus, "ACTIVE")
-                .orderByDesc(LlmEndpoint::getIsDefault)
-                .orderByAsc(LlmEndpoint::getId));
-
-        for (LlmEndpoint ep : list) {
-            LlmEndpointModel binding = endpointModelMapper.selectOne(
-                    Wrappers.<LlmEndpointModel>lambdaQuery()
-                            .eq(LlmEndpointModel::getEndpointId, ep.getId())
-                            .last("limit 1"));
-            if (binding == null || binding.getModelKey() == null) {
-                continue;
-            }
-            LlmProvider provider = providerMapper.selectById(ep.getProviderId());
-            LlmModel model = binding.getModelId() == null
-                    ? null : modelMapper.selectById(binding.getModelId());
-            try {
-                return resolver.resolve(ep, binding, provider, model, List.of());
-            } catch (Exception e) {
-                log.debug("EMBED 端点 #{} 解析失败：{}", ep.getId(), e.getMessage());
-            }
-        }
-        return null;
-    }
 }

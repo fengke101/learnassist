@@ -7,6 +7,7 @@ import {
   asrModeApi,
   ocrModeApi,
   embeddingModeApi,
+  localModelsApi,
   dataExportApi,
   type AsrMode,
   type OcrMode,
@@ -458,6 +459,21 @@ const savingOcrMode = ref(false)
 const whisperMissing = ref<string[] | null>(null)
 const ocrMissing = ref<string[] | null>(null)
 const checkingModels = ref(false)
+const downloadingWhisper = ref(false)
+
+async function downloadWhisperModels() {
+  if (downloadingWhisper.value) return
+  downloadingWhisper.value = true
+  try {
+    const res = await localModelsApi.downloadWhisper()
+    toast.success(`已下载 ${res.downloaded.length} 个文件，跳过 ${res.skipped.length} 个`)
+    await checkLocalModels()
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    downloadingWhisper.value = false
+  }
+}
 
 async function checkLocalModels() {
   if (checkingModels.value) return
@@ -1045,7 +1061,16 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
             ✅ Whisper 模型已就绪（已缓存，退出浏览器重进不会重新下载）
           </template>
           <template v-else-if="whisperMissing">
-            ❌ 缺少：{{ whisperMissing.join('、') }} —— 运行 <code>scripts/fetch-models.sh</code>
+            ❌ 缺少：{{ whisperMissing.join('、') }}
+            <button
+              type="button"
+              class="model-state__btn"
+              :disabled="downloadingWhisper"
+              @click="downloadWhisperModels"
+            >
+              {{ downloadingWhisper ? '下载中…' : '一键下载 Whisper 模型（约 40 MB）' }}
+            </button>
+            <span v-if="!downloadingWhisper"> 或运行 <code>scripts/fetch-models.sh</code></span>
           </template>
         </p>
       </div>
@@ -1393,6 +1418,17 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
   margin: 8px 0 0;
   font-size: 11.5px;
   color: var(--muted);
+
+  &__btn {
+    margin-left: 6px;
+    padding: 2px 8px;
+    font-size: 11.5px;
+    border: 1px solid var(--line-2);
+    border-radius: 4px;
+    background: var(--card);
+    color: var(--text-2);
+    cursor: pointer;
+  }
 
   code {
     background: var(--sunken);

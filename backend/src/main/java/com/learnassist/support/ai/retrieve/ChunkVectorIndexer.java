@@ -56,7 +56,7 @@ public class ChunkVectorIndexer {
     private final DocumentMapper documentMapper;
     private final LocalEmbeddingModel localModel;
     private final AppConfigService appConfigService;
-    private final VectorRetriever vectorRetriever;
+    private final EmbedEndpointResolver embedEndpointResolver;
     private final EmbeddingClient embeddingClient;
 
     private final Map<Long, Long> lastBackfillAt = new ConcurrentHashMap<>();
@@ -135,7 +135,7 @@ public class ChunkVectorIndexer {
 
     /** 按外部 EMBED 端点算一份向量。任何一步失败都放弃剩余块，不影响本地向量 */
     private int writeExternalVectors(Document doc, List<DocumentChunk> chunks) {
-        ResolvedEndpoint endpoint = vectorRetriever.resolveEmbedEndpoint(doc.getUserId());
+        ResolvedEndpoint endpoint = embedEndpointResolver.resolve(doc.getUserId());
         if (endpoint == null) {
             return 0;
         }

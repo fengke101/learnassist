@@ -6,10 +6,12 @@ import com.learnassist.model.dto.AsrEndpointDTO;
 import com.learnassist.service.AppConfigService;
 import com.learnassist.support.ai.retrieve.VectorRetriever;
 import com.learnassist.support.doc.AsrEndpointHolder;
+import com.learnassist.support.doc.LocalModelDownloader;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -31,6 +33,7 @@ import java.util.Map;
 public class ConfigController {
 
     private final AppConfigService appConfigService;
+    private final LocalModelDownloader localModelDownloader;
 
     @Operation(summary = "读取语音识别端点")
     @GetMapping("/asr-endpoint")
@@ -81,6 +84,14 @@ public class ConfigController {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("mode", mode);
         return ApiResult.ok(m);
+    }
+
+    /* ==================== 本地模型权重：服务端一键下载 ==================== */
+
+    @Operation(summary = "一键下载 Whisper 本地模型（约 40 MB）")
+    @PostMapping("/local-models/whisper/download")
+    public ApiResult<Map<String, Object>> downloadWhisper() {
+        return ApiResult.ok(localModelDownloader.downloadWhisper());
     }
 
     /* ==================== 图片 OCR：本地模型 / 云端 API ==================== */
