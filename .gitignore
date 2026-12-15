@@ -36,3 +36,8 @@ node_modules/
 *.log
 logs/
 tmp/
+
+# 浏览器端本地模型：体积大（wasm 83MB + 权重几十 MB），不进仓库
+# 缺了就跑 scripts/fetch-models.sh 拉一次
+frontend/public/ort/
+frontend/public/models/

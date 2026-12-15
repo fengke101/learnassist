@@ -2,7 +2,13 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { llmConfigApi } from '@/api/modules/llmConfig'
-import { asrConfigApi, dataExportApi, type DataSummary } from '@/api/modules/misc'
+import {
+  asrConfigApi,
+  asrModeApi,
+  dataExportApi,
+  type AsrMode,
+  type DataSummary,
+} from '@/api/modules/misc'
 import { presetApi, type Preset } from '@/api/modules/preset'
 import { useAsync } from '@/composables/useAsync'
 import { useLayoutStore } from '@/stores/layout'
@@ -21,6 +27,7 @@ const layout = useLayoutStore()
 onMounted(() => {
   layout.setAiAvailable(false)
   void loadAsr()
+  void loadAsrMode()
   void loadSummary()
 })
 onUnmounted(() => layout.setAiAvailable(true))
@@ -404,6 +411,38 @@ async function togglePublishPreset(p: Preset) {
 }
 
 /* ---------------- 语音识别 ---------------- */
+
+/**
+ * 处理方式：本地模型 / 云端 API。
+ *
+ * <p>存在后端 app_config（不是 localStorage），换设备也能保持一致。
+ */
+const asrMode = ref<AsrMode>('cloud')
+const savingAsrMode = ref(false)
+
+async function loadAsrMode() {
+  try {
+    asrMode.value = (await asrModeApi.get()).mode
+  } catch {
+    // 读不到就按云端——那是改造前的老行为，不会因为一次读失败把功能弄没
+    asrMode.value = 'cloud'
+  }
+}
+
+async function pickAsrMode(m: AsrMode) {
+  if (m === asrMode.value || savingAsrMode.value) return
+  savingAsrMode.value = true
+  try {
+    await asrModeApi.save(m)
+    asrMode.value = m
+    toast.success(m === 'local' ? '已切换到本地模型' : '已切换到云端 API')
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    savingAsrMode.value = false
+  }
+}
+
 /** 存在后端 app_config，保存后下一份音频立即按新端点转写 */
 const asrEndpoint = ref('')
 const loadingAsr = ref(false)
@@ -850,10 +889,50 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
     <section id="set-asr" class="card block">
       <div class="block__head">
         <span class="block__title">语音识别</span>
-        <span class="block__sub">音频转写走外部 ASR 服务，本地不跑语音模型</span>
+        <span class="block__sub">音频转写走哪条路</span>
       </div>
 
-      <div class="form">
+      <div class="mode-pick">
+        <button
+          class="mode-card"
+          :class="{ 'is-on': asrMode === 'cloud' }"
+          :disabled="savingAsrMode"
+          @click="pickAsrMode('cloud')"
+        >
+          <div class="mode-card__head">
+            <span class="mode-card__title">云端 API</span>
+            <span v-if="asrMode === 'cloud'" class="mode-card__on">当前</span>
+          </div>
+          <p class="mode-card__desc">把音频发给你配置的 ASR 端点</p>
+          <ul class="mode-card__pros">
+            <li>准确率更高，可以用大模型</li>
+            <li>不占本地内存和算力，手机也能用</li>
+            <li>配上端点就能用，不用等模型下载</li>
+          </ul>
+          <div class="mode-card__cost">代价：音频会离开本机 · 需要自己配端点 · 按服务计费</div>
+        </button>
+
+        <button
+          class="mode-card"
+          :class="{ 'is-on': asrMode === 'local' }"
+          :disabled="savingAsrMode"
+          @click="pickAsrMode('local')"
+        >
+          <div class="mode-card__head">
+            <span class="mode-card__title">本地模型</span>
+            <span v-if="asrMode === 'local'" class="mode-card__on">当前</span>
+          </div>
+          <p class="mode-card__desc">在浏览器里跑 Whisper，音频不出本机</p>
+          <ul class="mode-card__pros">
+            <li>音频不出本机，隐私最好</li>
+            <li>不花 API 费用</li>
+            <li>断网也能转写</li>
+          </ul>
+          <div class="mode-card__cost">代价：首次要下载约 40 MB 模型 · 低端手机较慢</div>
+        </button>
+      </div>
+
+      <div v-if="asrMode === 'cloud'" class="form">
         <label class="field">
           <span>ASR 端点 URL</span>
           <input
@@ -872,6 +951,16 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
             {{ savingAsr ? '保存中…' : '保存' }}
           </button>
         </div>
+      </div>
+
+      <div v-else class="mode-local">
+        <p>
+          本地模式在浏览器里跑 Whisper：模型权重放同源 <code>public/models/</code>，首次使用下载约
+          40 MB，之后走浏览器缓存。音频不上传，只把转写出的文本回传后端。
+        </p>
+        <p class="mode-local__warn">
+          当前版本本地模式只保存了偏好，转写链路尚未接通——请改用云端 API，或等下一步更新。
+        </p>
       </div>
     </section>
 
@@ -1029,6 +1118,108 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
     display: flex;
     gap: 8px;
     margin-top: 2px;
+  }
+}
+
+/* 处理方式选择：两张卡片并排，优点列在卡里，代价压在底部一行 */
+.mode-pick {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 14px;
+
+  @media (max-width: 640px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mode-card {
+  text-align: left;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r);
+  background: var(--card);
+  padding: 12px 14px;
+  cursor: pointer;
+  transition: 0.15s;
+  font-family: inherit;
+
+  &:hover:not(:disabled) {
+    border-color: var(--primary);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+
+  &.is-on {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+  }
+
+  &__head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+
+  &__title {
+    font-size: 12.5px;
+    font-weight: 650;
+    color: var(--text);
+  }
+
+  &__on {
+    font-size: 9.5px;
+    color: var(--primary);
+    border: 1px solid var(--primary);
+    border-radius: 3px;
+    padding: 0 4px;
+    line-height: 1.5;
+  }
+
+  &__desc {
+    font-size: 11px;
+    color: var(--muted);
+    margin: 0 0 8px;
+  }
+
+  &__pros {
+    margin: 0 0 8px;
+    padding-left: 16px;
+    font-size: 10.5px;
+    color: var(--text-2);
+    line-height: 1.75;
+  }
+
+  &__cost {
+    font-size: 10px;
+    color: var(--muted-2);
+    padding-top: 6px;
+    border-top: 1px dashed var(--line);
+    line-height: 1.6;
+  }
+}
+
+.mode-local {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.75;
+
+  p {
+    margin: 0 0 8px;
+  }
+
+  code {
+    background: var(--sunken);
+    padding: 1px 4px;
+    border-radius: 3px;
+    font-size: 10.5px;
+  }
+
+  &__warn {
+    color: var(--amber, #b45309);
   }
 }
 

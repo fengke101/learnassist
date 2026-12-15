@@ -60,6 +60,35 @@ export const asrConfigApi = {
   },
 }
 
+/** 语音识别的处理方式：浏览器本地跑模型 / 调外部端点 */
+export type AsrMode = 'local' | 'cloud'
+
+export interface AsrModeConfig {
+  mode: AsrMode
+}
+
+export const asrModeApi = {
+  get(): Promise<AsrModeConfig> {
+    return pick({
+      mock: () => ({ mode: 'cloud' as AsrMode }),
+      empty: () => ({ mode: 'cloud' as AsrMode }),
+      api: () => http.get<AsrModeConfig>('/api/config/asr-mode'),
+      delay: 120,
+    })
+  },
+
+  save(mode: AsrMode): Promise<AsrModeConfig> {
+    return pick({
+      mock: () => ({ mode }),
+      empty: () => {
+        throw new Error('后端尚未就绪，无法保存处理方式')
+      },
+      api: () => http.put<AsrModeConfig>('/api/config/asr-mode', { mode }),
+      delay: 280,
+    })
+  },
+}
+
 export const dataExportApi = {
   /** 各类数据条数，导出前给用户确认 */
   summary(): Promise<DataSummary> {

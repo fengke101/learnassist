@@ -30,6 +30,17 @@ export default defineConfig(({ mode }) => {
             })
           },
         },
+        // 浏览器端本地模型（transformers.js）要下载模型权重。
+        // hf-mirror 的 307 只允许 huggingface.co 这个源，浏览器直连会被 CORS 拦掉，
+        // 所以走同源代理把 CORS 绕开。
+        '/hf': {
+          target: env.VITE_HF_MIRROR || 'https://hf-mirror.com',
+          changeOrigin: true,
+          rewrite: (p) => p.replace(/^\/hf/, ''),
+          // hf-mirror 先 307 到 /api/resolve-cache/...，那个路径是相对它的根。
+          // 浏览器跟随时会把相对路径解析到我们自己域名下的 /api（后端），所以让代理自己跟。
+          followRedirects: true,
+        },
       },
       watch: {
         // 编辑器/工具写文件时会留下临时目录，watcher 碰到会 EBUSY 崩掉

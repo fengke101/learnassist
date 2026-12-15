@@ -54,6 +54,34 @@ public class ConfigController {
         return ApiResult.ok(payload(endpoint));
     }
 
+    /* ==================== 处理方式：本地模型 / 云端 API ==================== */
+
+    /** app_config 里的键。值为 cloud 或 local，空时按 cloud 处理（老用户默认行为不变） */
+    public static final String ASR_MODE_KEY = "ingest.asr-mode";
+
+    @Operation(summary = "读取语音识别处理方式")
+    @GetMapping("/asr-mode")
+    public ApiResult<Map<String, Object>> getAsrMode() {
+        String mode = appConfigService.getString(ASR_MODE_KEY);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("mode", "local".equals(mode) ? "local" : "cloud");
+        return ApiResult.ok(m);
+    }
+
+    @Operation(summary = "保存语音识别处理方式")
+    @PutMapping("/asr-mode")
+    public ApiResult<Map<String, Object>> saveAsrMode(@RequestBody Map<String, String> body) {
+        String mode = body == null ? null : body.get("mode");
+        if (!"local".equals(mode) && !"cloud".equals(mode)) {
+            throw new BizException("处理方式只能是 local 或 cloud");
+        }
+        appConfigService.putString(ASR_MODE_KEY, mode,
+                "语音识别处理方式：local 浏览器本地模型 / cloud 外部 ASR 端点");
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("mode", mode);
+        return ApiResult.ok(m);
+    }
+
     /** 空串统一成 null，前端只判一次 */
     private Map<String, Object> payload(String endpoint) {
         Map<String, Object> m = new LinkedHashMap<>();
