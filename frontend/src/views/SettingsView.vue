@@ -955,11 +955,11 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
 
       <div v-else class="mode-local">
         <p>
-          本地模式在浏览器里跑 Whisper：模型权重放同源 <code>public/models/</code>，首次使用下载约
-          40 MB，之后走浏览器缓存。音频不上传，只把转写出的文本回传后端。
+          本地模式在浏览器里跑 Whisper：转写在前端完成，音频不出本机，识别出的文本再作为文档入库。
         </p>
         <p class="mode-local__warn">
-          当前版本本地模式只保存了偏好，转写链路尚未接通——请改用云端 API，或等下一步更新。
+          模型权重放同源 <code>public/models/</code>，首次使用前需运行
+          <code>scripts/fetch-models.sh</code> 下载约 40 MB，之后走浏览器缓存。
         </p>
       </div>
     </section>

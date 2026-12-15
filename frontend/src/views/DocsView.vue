@@ -3,6 +3,8 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { documentApi } from '@/api/modules/document'
+import { asrModeApi } from '@/api/modules/misc'
+import { transcribeAudio } from '@/utils/localAsr'
 import { useAsync } from '@/composables/useAsync'
 import { useDocFilters } from '@/composables/useDocFilters'
 import { docIcon, docKind, docMeta, formatSize, statusClass, statusText } from '@/utils/doc'
@@ -103,6 +105,9 @@ function setView(v: ViewMode) {
 const fileInput = ref<HTMLInputElement | null>(null)
 const uploading = ref(false)
 const uploadPercent = ref(0)
+/** 当前阶段：本地模式下的音频先转写，再上传文本 */
+const uploadStage = ref<'transcribe' | 'upload' | null>(null)
+const AUDIO_RE = /\.(mp3|wav|m4a)$/i
 
 function triggerUpload() {
   if (uploading.value) return
@@ -117,8 +122,29 @@ async function onFilePicked(ev: Event) {
 
   uploading.value = true
   uploadPercent.value = 0
+  uploadStage.value = null
   try {
-    const created = await documentApi.upload(file, {
+    let toUpload = file
+    if (AUDIO_RE.test(file.name)) {
+      // 取不到模式就按云端走：服务端会用自己的 ASR 端点
+      const mode = await asrModeApi.get().then((r) => r.mode).catch(() => 'cloud' as const)
+      if (mode === 'local') {
+        uploadStage.value = 'transcribe'
+        const text = await transcribeAudio(file, (p) => {
+          if (p.stage === 'download') uploadPercent.value = p.percent
+        })
+        if (!text.trim()) throw new Error('本地转写没有识别出文本')
+        // 转写结果作为 txt 文档入库：转写文本可检索、可引用
+        toUpload = new File([text], `${file.name.replace(/\.[^.]+$/, '')}.txt`, {
+          type: 'text/plain',
+        })
+        toast.success(`《${file.name}》已在本地转写为文本`)
+      }
+    }
+
+    uploadStage.value = 'upload'
+    uploadPercent.value = 0
+    const created = await documentApi.upload(toUpload, {
       onProgress: (p) => {
         uploadPercent.value = p
       },
@@ -134,6 +160,7 @@ async function onFilePicked(ev: Event) {
   } finally {
     uploading.value = false
     uploadPercent.value = 0
+    uploadStage.value = null
   }
 }
 
@@ -264,7 +291,13 @@ function resetAll() {
 
         <button class="btn btn--primary" :disabled="uploading" @click="triggerUpload">
           <AppIcon name="upload" :size="14" />
-          {{ uploading ? `上传中 ${uploadPercent}%` : '上传资料' }}
+          {{
+            uploadStage === 'transcribe'
+              ? `本地转写 ${uploadPercent}%`
+              : uploading
+                ? `上传中 ${uploadPercent}%`
+                : '上传资料'
+          }}
         </button>
         <input ref="fileInput" type="file" class="hidden-input" @change="onFilePicked" />
       </div>

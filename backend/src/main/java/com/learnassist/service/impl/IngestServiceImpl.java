@@ -188,7 +188,7 @@ public class IngestServiceImpl implements IngestService {
     private String typeOf(String ext) {
         return switch (ext) {
             case "pdf" -> "PDF";
-            case "md", "markdown" -> "MARKDOWN";
+            case "txt", "md", "markdown" -> "MARKDOWN";
             case "docx", "doc" -> "DOCX";
             case "pptx", "ppt" -> "PPTX";
             case "png", "jpg", "jpeg", "webp" -> "IMAGE";
