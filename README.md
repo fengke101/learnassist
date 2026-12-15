@@ -8,56 +8,76 @@
 
 - **有依据**：每条要点带证据锚点，点击跳回 PDF 页码 / 录音时间点
 - **有节制**：按学习状态分三级干预（L1 直答 / L2 提示 / L3 引导），并追踪"用了帮助后是否独立做对"
-- **自带模型**：用户填自己的 API Key，资料不经我们服务器
+- **自带模型**：用户填自己的 API Key；语音/OCR/句向量都能切到浏览器端本地模型
 
 ## 目录结构
 
 ```
 learnassist/
-├── frontend/          Vue 3 + TypeScript + Vite
-├── backend/           Spring Boot 4 + Java 17 + Maven
-└── scripts/           fetch-models.sh 等脚本
+├── frontend/          Vue 3 + TypeScript + Vite（构建产物打进后端 jar）
+├── backend/           Spring Boot 4 + Java 17 + Maven（含静态前端，单端口 9090）
+├── scripts/           fetch-models.sh（拉本地模型权重）
+├── Dockerfile         多阶段构建：node 编前端 → maven 打 jar → JRE 运行
+├── docker-compose.yml 单机版：app + PostgreSQL(pgvector)
+└── start.ps1          Windows 一键启动（docker compose up -d --build 后打开浏览器）
 ```
 
-## 快速开始
+## 单机一键启动（推荐）
 
-### 数据库
+只需要 **Docker Desktop**，不用装 JDK / Node / PostgreSQL：
 
 ```bash
-docker compose up -d          # PostgreSQL(pgvector) 55432 + Redis 56379
+docker compose up -d --build      # 等镜像构建完，起 app + postgres
+# 打开 http://localhost:9090
 ```
 
-### 后端
+Windows 上也可以直接运行 `start.ps1`（先 `Set-ExecutionPolicy -Scope Process Bypass`）。
+
+- 前端（Vue）由 Vite 编译成静态文件打进 jar 的 `static/`，由 Spring Boot 在 **9090 单端口**提供页面与 `/api`；
+  刷新 `/chat` 这类前端路由会回退到 `index.html`（SPA fallback）。
+- **本地免登录**：打开页面自动以本地账号进入（`POST /api/auth/local-login`）；库里已有老用户时优先接管资料最多的那位。
+  在线多用户部署可在配置里设 `learnassist.local-user.enabled: false` 关闭它。
+- 不再需要 Redis：登录态、登录失败计数、找回密码验证码都在进程内（Sa-Token 内存会话 + Caffeine）。
+- 数据持久化在 Docker 卷：`la-pgdata`（数据库）、`la-appdata`（上传的资料 + 本地模型）。
+
+## 本地开发
 
 ```bash
-cd backend
-mvn spring-boot:run           # http://localhost:9090
+docker compose up -d postgres    # 只起 PostgreSQL/pgvector（宿主机 55432）
+
+cd backend && mvn spring-boot:run       # http://localhost:9090
+cd frontend && npm install && npm run dev   # http://localhost:5273（经 Vite 代理 /api 与 /models）
 ```
 
-### 前端
+### 手动打单机 jar（不用 Docker 时）
 
 ```bash
-unset NPM_CONFIG_ALLOW_SCRIPTS npm_config_allow_scripts
-npm install
-npm run dev                   # http://localhost:5273（5173 常被占用）
+cd frontend && npm run build
+cd ../backend && mvn -q -DskipTests package
+java -jar target/learnassist-backend-0.1.0-SNAPSHOT.jar --spring.profiles.active=prod
+# 需要 PostgreSQL：DB_HOST / DB_PORT / DB_NAME / DB_USER / DB_PASSWORD 环境变量
 ```
 
-### 浏览器端本地模型（可选）
+（Maven 的 `process-resources` 会把 `../frontend/dist` 复制进 jar 的 `static/`。）
 
-在设置页可以把**语音识别 / 图片 OCR / 向量检索**切到本地模型。模型权重与运行时不在仓库里，
-首次使用前拉一次（全部落到同源 `public/` 下，之后离线可用）：
+## 浏览器端本地模型（可选）
 
-```bash
-scripts/fetch-models.sh
-```
+设置页可以把**语音识别 / 图片 OCR / 向量检索**切到本地模型；权重与运行时都不进仓库：
 
-| 资源 | 用途 | 体积 |
-|---|---|---|
-| Xenova/whisper-tiny (q8) | 语音转写（Web Worker） | ~40 MB |
-| @tesseract.js-data/chi_sim | 中文 OCR 语言包 | ~1.7 MB |
-| tesseract.js-core（3 套 wasm） | OCR 运行时 | ~20 MB |
-| Xenova/all-MiniLM-L6-v2 | 句向量（已下载，检索链路未接） | ~23 MB |
-| onnxruntime-web wasm + glue | 推理运行时 | ~83 MB |
+- 模型权重放在后端数据目录 `backend/data/models`（单机容器里是 `/app/data/models`），
+  由后端的 `/models/**` 静态映射提供。设置页检测到缺失时可以直接点**一键下载**（服务端从 hf-mirror 拉取）。
+- 运行期（onnxruntime wasm / tesseract worker+core+语言包）由 `scripts/fetch-models.sh` 从 node_modules 复制到
+  `frontend/public/`（Docker 构建时在 Dockerfile 里自动做）。
+
+| 资源 | 用途 | 体积 | 放哪 |
+|---|---|---|---|
+| Xenova/whisper-tiny (q8) | 语音转写（Web Worker） | ~40 MB | data/models |
+| Xenova/all-MiniLM-L6-v2 | 句向量 384 维（本地语义检索） | ~23 MB | data/models |
+| @tesseract.js-data/chi_sim | 中文 OCR 语言包 | ~1.7 MB | public/tesseract → dist |
+| tesseract.js-core（3 套 wasm） | OCR 运行时 | ~20 MB | public/tesseract → dist |
+| onnxruntime-web wasm + glue | 推理运行时 | ~83 MB | public/ort → dist |
+
+也可以跑 `scripts/fetch-models.sh` 一次拉齐（从 node_modules 复制运行时 + 从 hf-mirror 下权重到 `backend/data/models`）。
 
 ## 团队协作约定
 
@@ -73,5 +93,6 @@ scripts/fetch-models.sh
 | 层 | 选型 |
 |---|---|
 | 前端 | Vue 3.4 · TypeScript 5.4 · Vite 5 · Pinia · Vue Router 4 · Element Plus · Axios |
-| 后端 | Java 17 · Spring Boot 3.2 · MyBatis-Plus · PostgreSQL 16 + pgvector · Maven |
-| 开发库 | H2 内存库（dev profile） |
+| 后端 | Java 17 · Spring Boot 4.2 · MyBatis-Plus · Spring AI · Sa-Token（内存会话）· Caffeine |
+| 数据库 | PostgreSQL 16 + pgvector（Docker） |
+| 本地模型 | transformers.js（Whisper / MiniLM，Web Worker）· Tesseract.js |

@@ -1,8 +1,7 @@
-# LearnAssist 本地开发环境
-# 启动：docker compose up -d
-# 停止：docker compose down
-# 清空数据：docker compose down -v
-
+# LearnAssist · 单机版（一条命令起 app + PostgreSQL/pgvector）
+#   docker compose up -d --build   →  http://localhost:9090
+# 只开发时起数据库：
+#   docker compose up -d postgres
 services:
   postgres:
     image: pgvector/pgvector:pg16
@@ -25,22 +24,28 @@ services:
       timeout: 3s
       retries: 12
 
-  redis:
-    image: redis:7-alpine
-    container_name: la-redis
+  app:
+    build: .
+    image: learnassist:local
+    container_name: la-app
     restart: unless-stopped
-    command: redis-server --appendonly yes --requirepass ""
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
-      # 宿主机 56379 → 容器 6379
-      - "56379:6379"
+      - "9090:9090"
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: learnassist
+      DB_USER: postgres
+      DB_PASSWORD: test123
+      LEARNASSIST_STORAGE_ROOT: /app/data/uploads
+      LEARNASSIST_LOCAL_MODELS_DIR: /app/data/models
     volumes:
-      - la-redisdata:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
+      - la-appdata:/app/data
 
 volumes:
   la-pgdata:
-  la-redisdata:
+  la-appdata:

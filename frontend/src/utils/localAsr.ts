@@ -2,7 +2,7 @@ import { requireAssets, WHISPER_ASSETS } from './localModelAssets'
 
 /**
  * 浏览器端语音转写：音频解码重采样到 16k 单声道，再交给 Worker 里的 Whisper。
- * 推理在 Worker 里跑，主线程不卡；模型权重放同源 public/models/。
+ * 推理在 Worker 里跑，主线程不卡；模型权重放后端 data/models（/models/** 同源提供）。
  * 进推理前先确认资源就绪，避免把 dev server 的 HTML fallback 当模型缓存。
  */
 type Reply =

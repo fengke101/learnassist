@@ -42,6 +42,13 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  /** 本地免登录（单机版）；失败时抛错，由调用方决定是否忽略 */
+  async function localLogin() {
+    const res = await authApi.localLogin()
+    persist(res)
+    return res.user
+  }
+
   async function register(payload: RegisterPayload) {
     loading.value = true
     try {
@@ -79,6 +86,7 @@ export const useAuthStore = defineStore('auth', () => {
     displayName,
     initials,
     login,
+    localLogin,
     register,
     logout,
     updateProfile,

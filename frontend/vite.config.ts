@@ -30,6 +30,12 @@ export default defineConfig(({ mode }) => {
             })
           },
         },
+        // 本地模型权重放后端 data/models（单机版从 9090 的 /models/** 提供，
+        // dev 时前端 5273 经这里代理过去）
+        '/models': {
+          target: env.VITE_PROXY_TARGET || 'http://localhost:9090',
+          changeOrigin: true,
+        },
         // 浏览器端本地模型（transformers.js）要下载模型权重。
         // hf-mirror 的 307 只允许 huggingface.co 这个源，浏览器直连会被 CORS 拦掉，
         // 所以走同源代理把 CORS 绕开。

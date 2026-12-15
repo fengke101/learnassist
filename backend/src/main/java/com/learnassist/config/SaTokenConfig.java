@@ -34,6 +34,7 @@ public class SaTokenConfig implements WebMvcConfigurer {
     /** 无需登录即可访问的路径 */
     private static final String[] PUBLIC_PATHS = {
             "/api/auth/login",
+            "/api/auth/local-login",
             "/api/auth/register",
             "/api/auth/reset-code",
             "/api/auth/reset-password",

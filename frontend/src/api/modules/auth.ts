@@ -39,6 +39,23 @@ export const authApi = {
     })
   },
 
+  /** 本地免登录（单机版）：不用注册，后端自动返回本地账号的登录态 */
+  localLogin(): Promise<AuthResult> {
+    return pick<AuthResult>({
+      mock: () => ({
+        accessToken: 'mock-local-' + Date.now(),
+        refreshToken: 'mock-local-' + Date.now(),
+        expiresIn: 7200,
+        user: mockUser('local'),
+      }),
+      empty: () => {
+        throw new Error(NOT_READY)
+      },
+      api: () => http.post<AuthResult>('/api/auth/local-login'),
+      delay: 0,
+    })
+  },
+
   register(payload: RegisterPayload): Promise<AuthResult> {
     return pick<AuthResult>({
       mock: () => {

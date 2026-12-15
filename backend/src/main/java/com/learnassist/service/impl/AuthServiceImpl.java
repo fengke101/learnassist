@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.learnassist.common.exception.BizException;
 import com.learnassist.common.exception.ErrorCode;
 import com.learnassist.mapper.AppUserMapper;
+import com.learnassist.mapper.DocumentMapper;
 import com.learnassist.model.dto.ChangePasswordDTO;
 import com.learnassist.model.dto.LoginDTO;
 import com.learnassist.model.dto.RegisterDTO;
@@ -15,10 +16,12 @@ import com.learnassist.model.dto.UpdateProfileDTO;
 import com.learnassist.model.entity.AppUser;
 import com.learnassist.model.vo.AuthResultVO;
 import com.learnassist.model.vo.AuthUserVO;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.learnassist.service.AuthService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,7 +47,29 @@ public class AuthServiceImpl extends ServiceImpl<AppUserMapper, AppUser> impleme
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
-    private final StringRedisTemplate redis;
+    private final DocumentMapper documentMapper;
+
+    /** 找回密码验证码（5 分钟过期）；单机版走进程内缓存，不依赖 Redis */
+    private final Cache<String, String> resetCodes = Caffeine.newBuilder()
+            .maximumSize(10_000)
+            .expireAfterWrite(CODE_TTL)
+            .build();
+
+    /** 登录失败计数（10 分钟过期），防暴力破解 */
+    private final Cache<String, Integer> loginFails = Caffeine.newBuilder()
+            .maximumSize(10_000)
+            .expireAfterWrite(FAIL_TTL)
+            .build();
+
+    /** 本地免登录（单机版默认开启）：首次调用自动建一个本地用户 */
+    @Value("${learnassist.local-user.enabled:true}")
+    private boolean localUserEnabled;
+
+    @Value("${learnassist.local-user.username:local}")
+    private String localUsername;
+
+    @Value("${learnassist.local-user.password:local}")
+    private String localPassword;
 
     /* ==================== 登录注册 ==================== */
 
@@ -54,8 +79,8 @@ public class AuthServiceImpl extends ServiceImpl<AppUserMapper, AppUser> impleme
 
         // 简单的失败次数限制，防暴力破解
         String failKey = FAIL_KEY.formatted(username);
-        String fails = redis.opsForValue().get(failKey);
-        if (fails != null && Integer.parseInt(fails) >= MAX_FAIL) {
+        Integer fails = loginFails.getIfPresent(failKey);
+        if (fails != null && fails >= MAX_FAIL) {
             throw new BizException(ErrorCode.FORBIDDEN, "尝试次数过多，请 10 分钟后再试");
         }
 
@@ -69,9 +94,51 @@ public class AuthServiceImpl extends ServiceImpl<AppUserMapper, AppUser> impleme
             throw new BizException(ErrorCode.FORBIDDEN, "账号已停用");
         }
 
-        redis.delete(failKey);
+        loginFails.invalidate(failKey);
         StpUtil.login(user.getId());
         log.info("用户登录成功 id={} username={}", user.getId(), user.getUsername());
+        return buildResult(user);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AuthResultVO localLogin() {
+        if (!localUserEnabled) {
+            throw new BizException(ErrorCode.NOT_FOUND, "当前部署未启用本地免登录");
+        }
+        String username = localUsername == null || localUsername.isBlank()
+                ? "local" : localUsername.trim();
+        AppUser user = findByUsername(username);
+        if (user == null) {
+            // 单机接管：上一版（多用户）已经在库里建过账号时，优先接管资料最多的那位，
+            // 不新建空账号把旧资料隔离到看不见
+            Long topOwner = documentMapper.findTopDocumentOwner();
+            if (topOwner != null) {
+                user = getById(topOwner);
+            }
+        }
+        if (user == null) {
+            user = getOne(Wrappers.<AppUser>lambdaQuery()
+                    .orderByAsc(AppUser::getId)
+                    .last("limit 1"));
+        }
+        if (user == null) {
+            user = new AppUser();
+            user.setUsername(username);
+            user.setPasswordHash(BCrypt.hashpw(
+                    localPassword == null || localPassword.isBlank() ? "local" : localPassword));
+            user.setInitials(initialOf(username));
+            user.setStatus("ACTIVE");
+            user.setCreatedAt(OffsetDateTime.now());
+            user.setUpdatedAt(OffsetDateTime.now());
+            save(user);
+            log.info("已创建本地默认用户 {}（单机免登录）", username);
+        }
+        if (!"ACTIVE".equals(user.getStatus())) {
+            throw new BizException(ErrorCode.FORBIDDEN, "本地账号已停用");
+        }
+        StpUtil.login(user.getId());
+        log.info("本地免登录 id={} username={}", user.getId(), user.getUsername());
         return buildResult(user);
     }
 
@@ -159,7 +226,7 @@ public class AuthServiceImpl extends ServiceImpl<AppUserMapper, AppUser> impleme
             return;
         }
         String code = String.format("%06d", RANDOM.nextInt(1_000_000));
-        redis.opsForValue().set(CODE_KEY.formatted(target.trim()), code, CODE_TTL);
+        resetCodes.put(CODE_KEY.formatted(target.trim()), code);
 
         // 真实环境应发短信/邮件，开发环境打到日志里
         log.warn("[开发环境] 找回密码验证码 target={} code={}（5 分钟内有效）", target, code);
@@ -169,7 +236,7 @@ public class AuthServiceImpl extends ServiceImpl<AppUserMapper, AppUser> impleme
     @Transactional(rollbackFor = Exception.class)
     public void resetPassword(ResetPasswordDTO dto) {
         String key = CODE_KEY.formatted(dto.getTarget().trim());
-        String cached = redis.opsForValue().get(key);
+        String cached = resetCodes.getIfPresent(key);
         if (cached == null || !cached.equals(dto.getCode())) {
             throw new BizException(ErrorCode.PARAM_INVALID, "验证码错误或已过期");
         }
@@ -180,7 +247,7 @@ public class AuthServiceImpl extends ServiceImpl<AppUserMapper, AppUser> impleme
         user.setPasswordHash(BCrypt.hashpw(dto.getPassword()));
         user.setUpdatedAt(OffsetDateTime.now());
         updateById(user);
-        redis.delete(key);
+        resetCodes.invalidate(key);
         StpUtil.logout(user.getId());
         log.info("用户 {} 重置了密码", user.getId());
     }
@@ -201,9 +268,8 @@ public class AuthServiceImpl extends ServiceImpl<AppUserMapper, AppUser> impleme
 
     /* ==================== 内部 ==================== */
 
-    private void recordFail(String failKey, String current) {
-        int n = current == null ? 1 : Integer.parseInt(current) + 1;
-        redis.opsForValue().set(failKey, String.valueOf(n), FAIL_TTL);
+    private void recordFail(String failKey, Integer current) {
+        loginFails.put(failKey, current == null ? 1 : current + 1);
     }
 
     private AuthResultVO buildResult(AppUser user) {

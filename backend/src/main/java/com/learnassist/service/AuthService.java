@@ -15,6 +15,9 @@ public interface AuthService {
 
     AuthResultVO login(LoginDTO dto);
 
+    /** 本地免登录（单机版）：返回本地默认用户的登录态；账号不存在时自动创建 */
+    AuthResultVO localLogin();
+
     AuthResultVO register(RegisterDTO dto);
 
     /** 当前登录用户 */

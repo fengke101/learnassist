@@ -1,10 +1,24 @@
-# 生产环境：PostgreSQL 16 + pgvector
+# 生产 / 单机容器：PostgreSQL 16 + pgvector（docker-compose.yml 的 app 服务用它）
+server:
+  port: 9090
+
 spring:
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:learnassist}
     driver-class-name: org.postgresql.Driver
     username: ${DB_USER:learnassist}
     password: ${DB_PASSWORD:}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    validate-on-migrate: false
+
+learnassist:
+  storage:
+    root: ${LEARNASSIST_STORAGE_ROOT:./data/uploads}
+  local-models:
+    dir: ${LEARNASSIST_LOCAL_MODELS_DIR:./data/models}
 
 logging:
   level:

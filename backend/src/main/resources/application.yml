@@ -9,7 +9,8 @@ spring:
       max-request-size: 120MB
 
 server:
-  port: 8080
+  # 单机单端口：API 与打包后的前端静态资源都从这里出
+  port: 9090
   shutdown: graceful
 
 mybatis-plus:
@@ -18,6 +19,23 @@ mybatis-plus:
   global-config:
     db-config:
       id-type: auto
+
+# Sa-Token：单机版用进程内会话存储（去掉 sa-token-redis 后默认内存），不依赖 Redis
+sa-token:
+  token-name: la-token
+  timeout: 7200
+  active-timeout: -1
+  is-concurrent: true
+  is-share: false
+  token-style: uuid
+  is-log: false
+
+# 本地免登录：单机部署打开页面即以本地账号进入（多用户在线部署可设 enabled: false）
+learnassist:
+  local-user:
+    enabled: true
+    username: local
+    password: local
 
 springdoc:
   swagger-ui:

@@ -94,6 +94,12 @@ public class ConfigController {
         return ApiResult.ok(localModelDownloader.downloadWhisper());
     }
 
+    @Operation(summary = "一键下载 MiniLM 句向量模型（约 23 MB）")
+    @PostMapping("/local-models/minilm/download")
+    public ApiResult<Map<String, Object>> downloadMinilm() {
+        return ApiResult.ok(localModelDownloader.downloadMinilm());
+    }
+
     /* ==================== 图片 OCR：本地模型 / 云端 API ==================== */
 
     /** app_config 里的键。值为 cloud 或 local，空时按 cloud 处理 */

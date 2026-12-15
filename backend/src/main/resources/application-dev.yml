@@ -23,28 +23,6 @@ spring:
     baseline-on-migrate: true
     validate-on-migrate: false
 
-  data:
-    redis:
-      host: localhost
-      port: 56379
-      database: 0
-      timeout: 3000ms
-      lettuce:
-        pool:
-          max-active: 16
-          max-idle: 8
-          min-idle: 2
-
-# Sa-Token：会话存 Redis，多实例可共享
-sa-token:
-  token-name: la-token
-  timeout: 7200
-  active-timeout: -1
-  is-concurrent: true
-  is-share: false
-  token-style: uuid
-  is-log: false
-
 # 检索模式：keyword / vector / hybrid
 # 向量通道自带纯本地兜底（LocalEmbeddingModel），没配 EMBED 端点也能用，
 # 不用先去设置页配一套 scope=EMBED 的端点

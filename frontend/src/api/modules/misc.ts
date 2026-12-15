@@ -189,7 +189,7 @@ export const embeddingModeApi = {
   },
 }
 
-/** 服务端一键下载本地模型权重（写到同源 public/models） */
+/** 服务端一键下载本地模型权重（写到后端 data/models，/models/** 同源提供） */
 export interface LocalModelDownloadResult {
   dir: string
   downloaded: string[]
@@ -204,6 +204,17 @@ export const localModelsApi = {
         throw new Error('后端尚未就绪，无法下载本地模型')
       },
       api: () => http.post<LocalModelDownloadResult>('/api/config/local-models/whisper/download'),
+      delay: 0,
+    })
+  },
+
+  downloadMinilm(): Promise<LocalModelDownloadResult> {
+    return pick({
+      mock: () => ({ dir: '(mock)', downloaded: [], skipped: [] }),
+      empty: () => {
+        throw new Error('后端尚未就绪，无法下载本地模型')
+      },
+      api: () => http.post<LocalModelDownloadResult>('/api/config/local-models/minilm/download'),
       delay: 0,
     })
   },

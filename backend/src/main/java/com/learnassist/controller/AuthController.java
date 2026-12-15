@@ -40,6 +40,12 @@ public class AuthController {
         return ApiResult.ok(authService.login(dto));
     }
 
+    @Operation(summary = "本地免登录（单机版）")
+    @PostMapping("/local-login")
+    public ApiResult<AuthResultVO> localLogin() {
+        return ApiResult.ok(authService.localLogin());
+    }
+
     @Operation(summary = "注册")
     @PostMapping("/register")
     public ApiResult<AuthResultVO> register(@Valid @RequestBody RegisterDTO dto) {

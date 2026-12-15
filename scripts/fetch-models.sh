@@ -17,7 +17,8 @@ cp node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs src/ort/
 
 echo "[2/4] 下载 embedding 模型 Xenova/all-MiniLM-L6-v2（约 23MB）"
 BASE="https://hf-mirror.com/Xenova/all-MiniLM-L6-v2/resolve/main"
-D="public/models/Xenova/all-MiniLM-L6-v2"
+# 模型权重放后端 data/models（运行时由 Spring Boot 的 /models/** 提供，单机单端口）
+D="../backend/data/models/Xenova/all-MiniLM-L6-v2"
 mkdir -p "$D/onnx"
 for f in config.json tokenizer.json tokenizer_config.json; do
   curl -sL -o "$D/$f" "$BASE/$f"
@@ -28,7 +29,7 @@ echo "  model_quantized.onnx  $(wc -c < "$D/onnx/model_quantized.onnx") 字节"
 
 echo "[3/4] 下载语音识别模型 Xenova/whisper-tiny（约 40MB）"
 WBASE="https://hf-mirror.com/Xenova/whisper-tiny/resolve/main"
-WD="public/models/Xenova/whisper-tiny"
+WD="../backend/data/models/Xenova/whisper-tiny"
 mkdir -p "$WD/onnx"
 for f in config.json tokenizer.json tokenizer_config.json generation_config.json preprocessor_config.json; do
   curl -sL -o "$WD/$f" "$WBASE/$f"

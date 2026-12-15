@@ -19,7 +19,7 @@ import { presetApi, type Preset } from '@/api/modules/preset'
 import { useAsync } from '@/composables/useAsync'
 import { useLayoutStore } from '@/stores/layout'
 import { errorText, toast } from '@/utils/feedback'
-import { findMissingAssets, OCR_ASSETS, WHISPER_ASSETS } from '@/utils/localModelAssets'
+import { findMissingAssets, MINILM_ASSETS, OCR_ASSETS, WHISPER_ASSETS } from '@/utils/localModelAssets'
 import { embedTexts } from '@/utils/localEmbedding'
 import type {
   ConnectionTestResult,
@@ -461,8 +461,24 @@ const savingOcrMode = ref(false)
 /** 本地模型文件是否就位（null = 还没查） */
 const whisperMissing = ref<string[] | null>(null)
 const ocrMissing = ref<string[] | null>(null)
+const minilmMissing = ref<string[] | null>(null)
 const checkingModels = ref(false)
 const downloadingWhisper = ref(false)
+const downloadingMinilm = ref(false)
+
+async function downloadMinilmModels() {
+  if (downloadingMinilm.value) return
+  downloadingMinilm.value = true
+  try {
+    const res = await localModelsApi.downloadMinilm()
+    toast.success(`已下载 ${res.downloaded.length} 个文件，跳过 ${res.skipped.length} 个`)
+    await checkLocalModels()
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    downloadingMinilm.value = false
+  }
+}
 
 async function downloadWhisperModels() {
   if (downloadingWhisper.value) return
@@ -482,12 +498,14 @@ async function checkLocalModels() {
   if (checkingModels.value) return
   checkingModels.value = true
   try {
-    const [w, o] = await Promise.all([
+    const [w, o, m] = await Promise.all([
       findMissingAssets(WHISPER_ASSETS),
       findMissingAssets(OCR_ASSETS),
+      findMissingAssets(MINILM_ASSETS),
     ])
     whisperMissing.value = w.map((a) => a.label)
     ocrMissing.value = o.map((a) => a.label)
+    minilmMissing.value = m.map((a) => a.label)
   } finally {
     checkingModels.value = false
   }
@@ -1097,8 +1115,8 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
           本地模式在浏览器里跑 Whisper：转写在前端完成，音频不出本机，识别出的文本再作为文档入库。
         </p>
         <p class="mode-local__warn">
-          模型权重放同源 <code>public/models/</code>，首次使用前需运行
-          <code>scripts/fetch-models.sh</code> 下载约 40 MB，之后走浏览器缓存。
+          模型权重放后端 <code>data/models</code>（由 <code>/models/**</code> 同源提供）。首次使用可点下方
+          「一键下载」，或运行 <code>scripts/fetch-models.sh</code>，之后走浏览器缓存。
         </p>
         <p class="model-state">
           <template v-if="checkingModels && whisperMissing === null">正在检查 Whisper 模型文件…</template>
@@ -1256,6 +1274,21 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
           >
             {{ indexingSemantic ? `建索引中…（已完成 ${semanticDone} 块）` : '用本地模型建立语义索引' }}
           </button>
+        </p>
+        <p class="model-state">
+          <template v-if="minilmMissing && minilmMissing.length === 0">✅ MiniLM 模型已就绪</template>
+          <template v-else-if="minilmMissing">
+            ❌ 缺少：{{ minilmMissing.join('、') }}
+            <button
+              type="button"
+              class="model-state__btn"
+              :disabled="downloadingMinilm"
+              @click="downloadMinilmModels"
+            >
+              {{ downloadingMinilm ? '下载中…' : '一键下载 MiniLM（约 23 MB）' }}
+            </button>
+          </template>
+          <template v-else>正在检查 MiniLM 模型文件…</template>
         </p>
       </div>
     </section>

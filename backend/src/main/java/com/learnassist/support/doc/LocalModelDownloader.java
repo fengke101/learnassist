@@ -40,6 +40,13 @@ public class LocalModelDownloader {
             "onnx/encoder_model_quantized.onnx",
             "onnx/decoder_model_merged_quantized.onnx");
 
+    private static final String MINILM_REPO = "Xenova/all-MiniLM-L6-v2";
+    private static final List<String> MINILM_FILES = List.of(
+            "config.json",
+            "tokenizer.json",
+            "tokenizer_config.json",
+            "onnx/model_quantized.onnx");
+
     private final HttpClient http = HttpClient.newBuilder()
             // hf-mirror 的 Caddy 反代在 HTTP/2 下会回 502，强制走 HTTP/1.1
             .version(HttpClient.Version.HTTP_1_1)
@@ -50,12 +57,16 @@ public class LocalModelDownloader {
     private final Path root;
 
     public LocalModelDownloader(
-            @Value("${learnassist.local-models.dir:../frontend/public/models}") String root) {
+            @Value("${learnassist.local-models.dir:./data/models}") String root) {
         this.root = Path.of(root).toAbsolutePath().normalize();
     }
 
     public Map<String, Object> downloadWhisper() {
         return download(WHISPER_REPO, WHISPER_FILES);
+    }
+
+    public Map<String, Object> downloadMinilm() {
+        return download(MINILM_REPO, MINILM_FILES);
     }
 
     private Map<String, Object> download(String repo, List<String> files) {
