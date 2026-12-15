@@ -17,6 +17,7 @@ import { presetApi, type Preset } from '@/api/modules/preset'
 import { useAsync } from '@/composables/useAsync'
 import { useLayoutStore } from '@/stores/layout'
 import { errorText, toast } from '@/utils/feedback'
+import { findMissingAssets, OCR_ASSETS, WHISPER_ASSETS } from '@/utils/localModelAssets'
 import type {
   ConnectionTestResult,
   LlmConfig,
@@ -34,6 +35,7 @@ onMounted(() => {
   void loadAsrMode()
   void loadOcrMode()
   void loadEmbeddingMode()
+  void checkLocalModels()
   void loadSummary()
 })
 onUnmounted(() => layout.setAiAvailable(true))
@@ -451,6 +453,26 @@ async function pickAsrMode(m: AsrMode) {
 
 const ocrMode = ref<OcrMode>('cloud')
 const savingOcrMode = ref(false)
+
+/** 本地模型文件是否就位（null = 还没查） */
+const whisperMissing = ref<string[] | null>(null)
+const ocrMissing = ref<string[] | null>(null)
+const checkingModels = ref(false)
+
+async function checkLocalModels() {
+  if (checkingModels.value) return
+  checkingModels.value = true
+  try {
+    const [w, o] = await Promise.all([
+      findMissingAssets(WHISPER_ASSETS),
+      findMissingAssets(OCR_ASSETS),
+    ])
+    whisperMissing.value = w.map((a) => a.label)
+    ocrMissing.value = o.map((a) => a.label)
+  } finally {
+    checkingModels.value = false
+  }
+}
 
 async function loadOcrMode() {
   try {
@@ -1017,6 +1039,15 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
           模型权重放同源 <code>public/models/</code>，首次使用前需运行
           <code>scripts/fetch-models.sh</code> 下载约 40 MB，之后走浏览器缓存。
         </p>
+        <p class="model-state">
+          <template v-if="checkingModels && whisperMissing === null">正在检查 Whisper 模型文件…</template>
+          <template v-else-if="whisperMissing && whisperMissing.length === 0">
+            ✅ Whisper 模型已就绪（已缓存，退出浏览器重进不会重新下载）
+          </template>
+          <template v-else-if="whisperMissing">
+            ❌ 缺少：{{ whisperMissing.join('、') }} —— 运行 <code>scripts/fetch-models.sh</code>
+          </template>
+        </p>
       </div>
     </section>
 
@@ -1063,6 +1094,16 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
           <div class="mode-card__cost">代价：中文语言包约 1.7 MB + 运行时约 20 MB，首次加载慢 · 准确率不如云端大模型</div>
         </button>
       </div>
+
+      <p v-if="ocrMode === 'local'" class="model-state">
+        <template v-if="checkingModels && ocrMissing === null">正在检查 OCR 模型文件…</template>
+        <template v-else-if="ocrMissing && ocrMissing.length === 0">
+          ✅ OCR 模型已就绪（已缓存，退出浏览器重进不会重新下载）
+        </template>
+        <template v-else-if="ocrMissing">
+          ❌ 缺少：{{ ocrMissing.join('、') }} —— 运行 <code>scripts/fetch-models.sh</code>
+        </template>
+      </p>
     </section>
 
     <section id="set-embedding" class="card block">
@@ -1345,6 +1386,19 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
     padding-top: 6px;
     border-top: 1px dashed var(--line);
     line-height: 1.6;
+  }
+}
+
+.model-state {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  color: var(--muted);
+
+  code {
+    background: var(--sunken);
+    padding: 1px 4px;
+    border-radius: 3px;
+    font-size: 10.5px;
   }
 }
 
