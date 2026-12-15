@@ -79,7 +79,7 @@ function isFormula(b: ContentBlock): b is Extract<ContentBlock, { kind: 'formula
   }
 
   &__p {
-    font-size: 13.5px;
+    font-size: var(--fs-body);
     line-height: 2;
     margin: 0 0 13px;
     text-indent: 2em;
@@ -125,7 +125,7 @@ function isFormula(b: ContentBlock): b is Extract<ContentBlock, { kind: 'formula
   &__ol {
     margin: 0 0 14px;
     padding-left: 22px;
-    font-size: 13.5px;
+    font-size: var(--fs-body);
     line-height: 1.95;
 
     li {

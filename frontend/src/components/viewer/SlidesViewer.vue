@@ -130,7 +130,7 @@ function jump(no: number) {
   }
 
   &__body {
-    font-size: 13.5px;
+    font-size: var(--fs-body);
   }
 }
 

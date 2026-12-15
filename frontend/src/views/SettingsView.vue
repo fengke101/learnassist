@@ -1155,7 +1155,7 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
   }
 
   &__title {
-    font-size: 13.5px;
+    font-size: var(--fs-body);
     font-weight: 650;
     color: var(--text);
   }

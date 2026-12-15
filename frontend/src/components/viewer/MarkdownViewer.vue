@@ -126,7 +126,7 @@ watch(() => props.content.docId, () => void load(), { immediate: true })
 /* markdown-it 吐的是裸 HTML，样式得在这里补 */
 .note--md {
   color: var(--text);
-  font-size: 13.5px;
+  font-size: var(--fs-body);
   line-height: 1.85;
 
   :deep(h1) {

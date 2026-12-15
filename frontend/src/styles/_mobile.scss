@@ -14,6 +14,7 @@
     --taskbar-h: 44px; /* 任务条在移动端撑到 44，配合触控热区 */
     --tap: 44px; /* 触控热区下限 */
     --safe-b: env(safe-area-inset-bottom, 0px);
+    --fs-body: 14.5px; /* 正文级文本在手机上抬一档 */
   }
 
   /* 正文基线 13px -> 14px，手机上不至于过小 */
@@ -51,7 +52,7 @@
 
   .sn-item,
   .sn-new {
-    font-size: 13.5px;
+    font-size: var(--fs-body);
   }
 
   /* 内容不撑破视口：图片/视频等比缩放，长串可断行 */

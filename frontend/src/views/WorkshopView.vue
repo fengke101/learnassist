@@ -339,7 +339,7 @@ function tagList(p: Preset) {
   }
 
   &__name {
-    font-size: 13.5px;
+    font-size: var(--fs-body);
     font-weight: 650;
     color: var(--text);
     margin: 0 0 5px;

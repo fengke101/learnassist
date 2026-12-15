@@ -428,7 +428,7 @@ onMounted(async () => {
   }
 
   &__title {
-    font-size: 13.5px;
+    font-size: var(--fs-body);
     font-weight: 650;
     color: var(--text);
   }

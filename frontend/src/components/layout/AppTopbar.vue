@@ -395,7 +395,7 @@ onBeforeUnmount(() => {
   }
 
   &__name {
-    font-size: 13.5px;
+    font-size: var(--fs-body);
     font-weight: 650;
     letter-spacing: 0.2px;
     color: var(--text);
@@ -914,7 +914,7 @@ onBeforeUnmount(() => {
       height: var(--tap, 44px);
       justify-content: flex-start;
       padding: 0 10px;
-      font-size: 13.5px;
+      font-size: var(--fs-body);
     }
   }
 
