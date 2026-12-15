@@ -89,6 +89,35 @@ export const asrModeApi = {
   },
 }
 
+/** 向量检索的处理方式：服务端本地哈希向量 / 调外部 EMBED 端点 */
+export type EmbeddingMode = 'local' | 'cloud'
+
+export interface EmbeddingModeConfig {
+  mode: EmbeddingMode
+}
+
+export const embeddingModeApi = {
+  get(): Promise<EmbeddingModeConfig> {
+    return pick({
+      mock: () => ({ mode: 'cloud' as EmbeddingMode }),
+      empty: () => ({ mode: 'cloud' as EmbeddingMode }),
+      api: () => http.get<EmbeddingModeConfig>('/api/config/embedding-mode'),
+      delay: 120,
+    })
+  },
+
+  save(mode: EmbeddingMode): Promise<EmbeddingModeConfig> {
+    return pick({
+      mock: () => ({ mode }),
+      empty: () => {
+        throw new Error('后端尚未就绪，无法保存处理方式')
+      },
+      api: () => http.put<EmbeddingModeConfig>('/api/config/embedding-mode', { mode }),
+      delay: 280,
+    })
+  },
+}
+
 export const dataExportApi = {
   /** 各类数据条数，导出前给用户确认 */
   summary(): Promise<DataSummary> {

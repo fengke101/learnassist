@@ -49,6 +49,10 @@ public class VectorRetriever implements Retriever {
     private final EndpointResolver resolver;
     private final EmbeddingClient embeddingClient;
     private final LocalVectorRetriever localRetriever;
+    private final com.learnassist.service.AppConfigService appConfigService;
+
+    /** app_config 里的键：local 强制走本地哈希向量，cloud 外部端点优先、本地兜底 */
+    public static final String MODE_KEY = "retrieval.embedding-mode";
 
     @Override
     public String name() {
@@ -57,6 +61,9 @@ public class VectorRetriever implements Retriever {
 
     @Override
     public List<RetrievalHit> retrieve(PipelineContext ctx, int limit) {
+        if ("local".equalsIgnoreCase(appConfigService.getString(MODE_KEY))) {
+            return localRetriever.retrieve(ctx, limit);
+        }
         ResolvedEndpoint embedEndpoint = resolveEmbedEndpoint(ctx.getUserId());
         if (embedEndpoint != null) {
             List<RetrievalHit> hits = retrieveByEndpoint(ctx, embedEndpoint, limit);

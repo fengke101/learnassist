@@ -5,9 +5,11 @@ import { llmConfigApi } from '@/api/modules/llmConfig'
 import {
   asrConfigApi,
   asrModeApi,
+  embeddingModeApi,
   dataExportApi,
   type AsrMode,
   type DataSummary,
+  type EmbeddingMode,
 } from '@/api/modules/misc'
 import { presetApi, type Preset } from '@/api/modules/preset'
 import { useAsync } from '@/composables/useAsync'
@@ -28,6 +30,7 @@ onMounted(() => {
   layout.setAiAvailable(false)
   void loadAsr()
   void loadAsrMode()
+  void loadEmbeddingMode()
   void loadSummary()
 })
 onUnmounted(() => layout.setAiAvailable(true))
@@ -440,6 +443,31 @@ async function pickAsrMode(m: AsrMode) {
     toast.error(errorText(e))
   } finally {
     savingAsrMode.value = false
+  }
+}
+
+const embeddingMode = ref<EmbeddingMode>('cloud')
+const savingEmbeddingMode = ref(false)
+
+async function loadEmbeddingMode() {
+  try {
+    embeddingMode.value = (await embeddingModeApi.get()).mode
+  } catch {
+    embeddingMode.value = 'cloud'
+  }
+}
+
+async function pickEmbeddingMode(m: EmbeddingMode) {
+  if (m === embeddingMode.value || savingEmbeddingMode.value) return
+  savingEmbeddingMode.value = true
+  try {
+    await embeddingModeApi.save(m)
+    embeddingMode.value = m
+    toast.success(m === 'local' ? '已切换到本地哈希向量' : '已切换到云端 EMBED 端点')
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    savingEmbeddingMode.value = false
   }
 }
 
@@ -961,6 +989,51 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
           模型权重放同源 <code>public/models/</code>，首次使用前需运行
           <code>scripts/fetch-models.sh</code> 下载约 40 MB，之后走浏览器缓存。
         </p>
+      </div>
+    </section>
+
+    <section id="set-embedding" class="card block">
+      <div class="block__head">
+        <span class="block__title">向量检索</span>
+        <span class="block__sub">资料用什么模型变成向量</span>
+      </div>
+
+      <div class="mode-pick">
+        <button
+          class="mode-card"
+          :class="{ 'is-on': embeddingMode === 'local' }"
+          :disabled="savingEmbeddingMode"
+          @click="pickEmbeddingMode('local')"
+        >
+          <div class="mode-card__head">
+            <span class="mode-card__title">本地模型</span>
+            <span v-if="embeddingMode === 'local'" class="mode-card__on">当前</span>
+          </div>
+          <p class="mode-card__desc">服务端内置哈希向量（1536 维），不调外部</p>
+          <ul class="mode-card__pros">
+            <li>零下载、零费用，断网也能检索</li>
+            <li>资料不出本机，隐私最好</li>
+          </ul>
+          <div class="mode-card__cost">代价：模型 0 MB（纯算法），靠字面重合近似语义，效果弱于神经网络</div>
+        </button>
+
+        <button
+          class="mode-card"
+          :class="{ 'is-on': embeddingMode === 'cloud' }"
+          :disabled="savingEmbeddingMode"
+          @click="pickEmbeddingMode('cloud')"
+        >
+          <div class="mode-card__head">
+            <span class="mode-card__title">云端 API</span>
+            <span v-if="embeddingMode === 'cloud'" class="mode-card__on">当前</span>
+          </div>
+          <p class="mode-card__desc">调用你在模型配置里配的 EMBED 端点（如 text-embedding-3-small）</p>
+          <ul class="mode-card__pros">
+            <li>语义检索质量更高</li>
+            <li>模型可选，不占本地算力</li>
+          </ul>
+          <div class="mode-card__cost">代价：需要联网与 API Key · 按量计费 · 向量维度须为 1536，没配端点时自动落回本地</div>
+        </button>
       </div>
     </section>
 

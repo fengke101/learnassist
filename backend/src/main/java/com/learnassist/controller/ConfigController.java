@@ -4,6 +4,7 @@ import com.learnassist.common.exception.BizException;
 import com.learnassist.common.result.ApiResult;
 import com.learnassist.model.dto.AsrEndpointDTO;
 import com.learnassist.service.AppConfigService;
+import com.learnassist.support.ai.retrieve.VectorRetriever;
 import com.learnassist.support.doc.AsrEndpointHolder;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -77,6 +78,31 @@ public class ConfigController {
         }
         appConfigService.putString(ASR_MODE_KEY, mode,
                 "语音识别处理方式：local 浏览器本地模型 / cloud 外部 ASR 端点");
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("mode", mode);
+        return ApiResult.ok(m);
+    }
+
+    /* ==================== 向量检索：本地哈希 / 云端 EMBED 端点 ==================== */
+
+    @Operation(summary = "读取向量检索处理方式")
+    @GetMapping("/embedding-mode")
+    public ApiResult<Map<String, Object>> getEmbeddingMode() {
+        String mode = appConfigService.getString(VectorRetriever.MODE_KEY);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("mode", "local".equals(mode) ? "local" : "cloud");
+        return ApiResult.ok(m);
+    }
+
+    @Operation(summary = "保存向量检索处理方式")
+    @PutMapping("/embedding-mode")
+    public ApiResult<Map<String, Object>> saveEmbeddingMode(@RequestBody Map<String, String> body) {
+        String mode = body == null ? null : body.get("mode");
+        if (!"local".equals(mode) && !"cloud".equals(mode)) {
+            throw new BizException("处理方式只能是 local 或 cloud");
+        }
+        appConfigService.putString(VectorRetriever.MODE_KEY, mode,
+                "向量检索处理方式：local 本地哈希向量 / cloud 外部 EMBED 端点");
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("mode", mode);
         return ApiResult.ok(m);
