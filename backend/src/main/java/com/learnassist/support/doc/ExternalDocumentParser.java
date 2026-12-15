@@ -59,7 +59,15 @@ public abstract class ExternalDocumentParser implements DocumentParser {
 
     @Override
     public ParsedDocument parse(Path file) throws Exception {
-        String configured = endpoint.get();
+        return parse(file, null);
+    }
+
+    /**
+     * 带用户上下文的解析：端点可能按用户存（ASR），子类覆盖 {@link #endpointFor(Long)}。
+     */
+    @Override
+    public ParsedDocument parse(Path file, Long userId) throws Exception {
+        String configured = endpointFor(userId);
         String url = configured == null ? "" : configured.trim();
         if (url.isEmpty()) {
             throw new IllegalStateException("未配置 " + kind + " 端点，请在 " + configHint
@@ -103,6 +111,11 @@ public abstract class ExternalDocumentParser implements DocumentParser {
             pages.add(new ParsedPage(pageNo, null, paragraphs));
         }
         return new ParsedDocument(pages, total);
+    }
+
+    /** 端点来源：默认是构造时传入的 Supplier；子类可按用户覆盖 */
+    protected String endpointFor(Long userId) {
+        return endpoint.get();
     }
 
     private HttpResponse<String> post(String url, Path file) {

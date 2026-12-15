@@ -86,7 +86,8 @@ public class ChunkVectorIndexer {
             int written = writeVectors(chunks);
             log.info("document#{} 本地向量索引完成：{} 块 → 写入 {} 条",
                     documentId, chunks.size(), written);
-            if ("cloud".equalsIgnoreCase(appConfigService.getString(VectorRetriever.MODE_KEY))) {
+            if ("cloud".equalsIgnoreCase(
+                    appConfigService.getString(VectorRetriever.MODE_KEY, doc.getUserId()))) {
                 written += writeExternalVectors(doc, chunks);
             }
             return written;

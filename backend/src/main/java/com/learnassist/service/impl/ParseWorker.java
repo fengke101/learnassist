@@ -56,7 +56,9 @@ public class ParseWorker {
                     .orElseThrow(() -> new IllegalStateException(
                             "没有可用的解析器处理 ." + ext + " 文件"));
 
-            DocumentParser.ParsedDocument parsed = parser.parse(storage.resolve(doc.getStorageKey()));
+            // 带上文档所属用户：ExternalAsrParser 要按该用户的配置取 ASR 端点
+            DocumentParser.ParsedDocument parsed = parser.parse(
+                    storage.resolve(doc.getStorageKey()), doc.getUserId());
 
             // 重试时先清掉旧块
             chunkMapper.delete(Wrappers.<DocumentChunk>lambdaQuery()

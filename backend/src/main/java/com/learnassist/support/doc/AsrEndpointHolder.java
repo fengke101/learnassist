@@ -23,7 +23,15 @@ public class AsrEndpointHolder {
 
     private final AppConfigService appConfigService;
 
-    /** 当前配置的端点；没配返回 null */
+    /**
+     * 某用户配置的 ASR 端点：先查该用户的覆盖，没有再回退全局 app_config。
+     * 解析音频时按文档所属用户取（多用户互不影响）。
+     */
+    public String endpoint(Long userId) {
+        return appConfigService.getString(CONFIG_KEY, userId);
+    }
+
+    /** 全局默认端点（无用户上下文时用；没配返回 null） */
     public String endpoint() {
         return appConfigService.getString(CONFIG_KEY);
     }

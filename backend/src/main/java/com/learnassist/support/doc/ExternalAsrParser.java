@@ -13,8 +13,17 @@ import java.util.List;
 @Component
 public class ExternalAsrParser extends ExternalDocumentParser {
 
+    private final AsrEndpointHolder endpointHolder;
+
     public ExternalAsrParser(AsrEndpointHolder endpointHolder) {
         super("ASR", endpointHolder::endpoint, AsrEndpointHolder.CONFIG_HINT);
+        this.endpointHolder = endpointHolder;
+    }
+
+    @Override
+    protected String endpointFor(Long userId) {
+        // 端点按文档所属用户取：每个用户可以在设置页各自填
+        return endpointHolder.endpoint(userId);
     }
 
     @Override

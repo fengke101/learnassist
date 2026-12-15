@@ -4,6 +4,7 @@ import com.learnassist.common.exception.BizException;
 import com.learnassist.common.result.ApiResult;
 import com.learnassist.model.dto.AsrEndpointDTO;
 import com.learnassist.service.AppConfigService;
+import com.learnassist.service.AuthService;
 import com.learnassist.support.ai.retrieve.VectorRetriever;
 import com.learnassist.support.doc.AsrEndpointHolder;
 import com.learnassist.support.doc.LocalModelDownloader;
@@ -21,24 +22,27 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 系统级配置里由界面维护的那几项。路径与前端 api/modules/misc.ts 对应。
+ * 配置里由界面维护的那几项。路径与前端 api/modules/misc.ts 对应。
  *
- * <p>目前只有 ASR 端点：{@link com.learnassist.support.doc.ExternalAsrParser} 每次解析时
- * 通过 {@link AsrEndpointHolder} 现读，所以保存后下一份音频就生效，不用重启。
+ * <p>全部**按当前登录用户**读写（user_config 覆盖，未设过回退 app_config 的全局默认）——
+ * 多用户在线部署时，一个用户切换本地模型/填 ASR 端点不会影响别人。
+ * 解析器（{@link com.learnassist.support.doc.ExternalAsrParser}）按文档所属用户取端点，保存后立即生效。
  */
-@Tag(name = "系统配置", description = "app_config 里可由界面维护的配置项")
+@Tag(name = "配置", description = "按用户维护的处理方式与本地模型设置")
 @RestController
 @RequestMapping("/api/config")
 @RequiredArgsConstructor
 public class ConfigController {
 
     private final AppConfigService appConfigService;
+    private final AuthService authService;
     private final LocalModelDownloader localModelDownloader;
 
     @Operation(summary = "读取语音识别端点")
     @GetMapping("/asr-endpoint")
     public ApiResult<Map<String, Object>> getAsrEndpoint() {
-        return ApiResult.ok(payload(appConfigService.getString(AsrEndpointHolder.CONFIG_KEY)));
+        return ApiResult.ok(payload(appConfigService.getString(
+                AsrEndpointHolder.CONFIG_KEY, authService.currentUserId())));
     }
 
     @Operation(summary = "保存语音识别端点")
@@ -53,7 +57,7 @@ public class ConfigController {
             throw new BizException("端点需以 http:// 或 https:// 开头");
         }
 
-        appConfigService.putString(AsrEndpointHolder.CONFIG_KEY, endpoint,
+        appConfigService.putString(AsrEndpointHolder.CONFIG_KEY, authService.currentUserId(), endpoint,
                 "语音识别（ASR）外部端点，留空则音频只保存不转写");
         return ApiResult.ok(payload(endpoint));
     }
@@ -66,7 +70,7 @@ public class ConfigController {
     @Operation(summary = "读取语音识别处理方式")
     @GetMapping("/asr-mode")
     public ApiResult<Map<String, Object>> getAsrMode() {
-        String mode = appConfigService.getString(ASR_MODE_KEY);
+        String mode = appConfigService.getString(ASR_MODE_KEY, authService.currentUserId());
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("mode", "local".equals(mode) ? "local" : "cloud");
         return ApiResult.ok(m);
@@ -79,7 +83,7 @@ public class ConfigController {
         if (!"local".equals(mode) && !"cloud".equals(mode)) {
             throw new BizException("处理方式只能是 local 或 cloud");
         }
-        appConfigService.putString(ASR_MODE_KEY, mode,
+        appConfigService.putString(ASR_MODE_KEY, authService.currentUserId(), mode,
                 "语音识别处理方式：local 浏览器本地模型 / cloud 外部 ASR 端点");
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("mode", mode);
@@ -108,7 +112,7 @@ public class ConfigController {
     @Operation(summary = "读取图片 OCR 处理方式")
     @GetMapping("/ocr-mode")
     public ApiResult<Map<String, Object>> getOcrMode() {
-        String mode = appConfigService.getString(OCR_MODE_KEY);
+        String mode = appConfigService.getString(OCR_MODE_KEY, authService.currentUserId());
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("mode", "local".equals(mode) ? "local" : "cloud");
         return ApiResult.ok(m);
@@ -121,7 +125,7 @@ public class ConfigController {
         if (!"local".equals(mode) && !"cloud".equals(mode)) {
             throw new BizException("处理方式只能是 local 或 cloud");
         }
-        appConfigService.putString(OCR_MODE_KEY, mode,
+        appConfigService.putString(OCR_MODE_KEY, authService.currentUserId(), mode,
                 "图片 OCR 处理方式：local 浏览器本地模型 / cloud 外部 OCR 端点");
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("mode", mode);
@@ -133,7 +137,7 @@ public class ConfigController {
     @Operation(summary = "读取向量检索处理方式")
     @GetMapping("/embedding-mode")
     public ApiResult<Map<String, Object>> getEmbeddingMode() {
-        String mode = appConfigService.getString(VectorRetriever.MODE_KEY);
+        String mode = appConfigService.getString(VectorRetriever.MODE_KEY, authService.currentUserId());
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("mode", "local".equals(mode) ? "local" : ("semantic".equals(mode) ? "semantic" : "cloud"));
         return ApiResult.ok(m);
@@ -146,7 +150,7 @@ public class ConfigController {
         if (!"local".equals(mode) && !"cloud".equals(mode) && !"semantic".equals(mode)) {
             throw new BizException("处理方式只能是 local、semantic 或 cloud");
         }
-        appConfigService.putString(VectorRetriever.MODE_KEY, mode,
+        appConfigService.putString(VectorRetriever.MODE_KEY, authService.currentUserId(), mode,
                 "向量检索处理方式：local 本地哈希 / semantic 浏览器 MiniLM / cloud 外部 EMBED 端点");
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("mode", mode);

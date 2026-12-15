@@ -52,8 +52,8 @@ SPRING_PROFILES_ACTIVE=prod docker compose up -d --build
   前端未登录会跳到 `/login`。
 - 每个账号的文档、会话、复习、统计、模型配置、预设都按 `user_id` 隔离；拿别人的文档 id 会返回「文档不存在」。
 - 建议前面加 HTTPS 反向代理；同源单端口部署不需要改 CORS，反代换了域名时设 `learnassist.cors.allowed-origins`。
-- 已知限制：语音识别 / OCR / 向量检索的处理方式（`/api/config/*-mode`）与 ASR 端点是**全站共享**的
-  （`app_config` 系统级），多用户时一个用户改了会影响所有人。
+- 语音识别 / OCR / 向量检索的处理方式与 ASR 端点**按用户存储**（`user_config`，没设过回退 `app_config`
+  的全局默认）；解析音频时按文档所属用户取 ASR 端点，互不影响。
 
 ## 本地开发
 

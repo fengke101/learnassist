@@ -50,7 +50,8 @@ public class VectorRetriever implements Retriever {
 
     @Override
     public List<RetrievalHit> retrieve(PipelineContext ctx, int limit) {
-        String mode = appConfigService.getString(MODE_KEY);
+        // 处理方式是 per-user 的：每个用户可以在设置页各自选本地/语义/云端
+        String mode = appConfigService.getString(MODE_KEY, ctx.getUserId());
         if ("local".equalsIgnoreCase(mode)) {
             return localRetriever.retrieve(ctx, limit);
         }

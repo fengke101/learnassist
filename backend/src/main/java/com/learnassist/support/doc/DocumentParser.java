@@ -20,6 +20,14 @@ public interface DocumentParser {
      */
     ParsedDocument parse(Path file) throws Exception;
 
+    /**
+     * 带用户上下文的解析入口：按用户存的配置（如 ASR 端点）在这里取。
+     * 默认忽略用户，等同 {@link #parse(Path)}。
+     */
+    default ParsedDocument parse(Path file, Long userId) throws Exception {
+        return parse(file);
+    }
+
     /** 解析结果 */
     record ParsedDocument(List<ParsedPage> pages, int totalChars) {
     }
