@@ -15,34 +15,49 @@
 ```
 learnassist/
 ├── frontend/          Vue 3 + TypeScript + Vite
-└── backend/           Spring Boot 3 + Java 17 + Maven
+├── backend/           Spring Boot 4 + Java 17 + Maven
+└── scripts/           fetch-models.sh 等脚本
 ```
 
 ## 快速开始
 
-### 前端
+### 数据库
 
 ```bash
-cd frontend
-npm install
-npm run dev          # http://localhost:5173
+docker compose up -d          # PostgreSQL(pgvector) 55432 + Redis 56379
 ```
 
 ### 后端
 
 ```bash
 cd backend
-mvn spring-boot:run  # http://localhost:8080
+mvn spring-boot:run           # http://localhost:9090
 ```
 
-后端默认使用 `dev` profile（H2 内存库），无需安装数据库即可启动：
+### 前端
 
 ```bash
-curl http://localhost:8080/api/health
-# {"code":0,"message":"ok","data":{"status":"UP"},...}
+unset NPM_CONFIG_ALLOW_SCRIPTS npm_config_allow_scripts
+npm install
+npm run dev                   # http://localhost:5273（5173 常被占用）
 ```
 
-切换 PostgreSQL：`mvn spring-boot:run -Dspring-boot.run.profiles=prod`（需先在 `application-prod.yml` 配好连接信息）。
+### 浏览器端本地模型（可选）
+
+在设置页可以把**语音识别 / 图片 OCR / 向量检索**切到本地模型。模型权重与运行时不在仓库里，
+首次使用前拉一次（全部落到同源 `public/` 下，之后离线可用）：
+
+```bash
+scripts/fetch-models.sh
+```
+
+| 资源 | 用途 | 体积 |
+|---|---|---|
+| Xenova/whisper-tiny (q8) | 语音转写（Web Worker） | ~40 MB |
+| @tesseract.js-data/chi_sim | 中文 OCR 语言包 | ~1.7 MB |
+| tesseract.js-core（3 套 wasm） | OCR 运行时 | ~20 MB |
+| Xenova/all-MiniLM-L6-v2 | 句向量（已下载，检索链路未接） | ~23 MB |
+| onnxruntime-web wasm + glue | 推理运行时 | ~83 MB |
 
 ## 团队协作约定
 
