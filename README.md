@@ -39,6 +39,10 @@ Windows 上也可以直接运行 `start.ps1`（先 `Set-ExecutionPolicy -Scope P
   在线多用户部署可在配置里设 `learnassist.local-user.enabled: false` 关闭它。
 - 不再需要 Redis：登录态、登录失败计数、找回密码验证码都在进程内（Sa-Token 内存会话 + Caffeine）。
 - 数据持久化在 Docker 卷：`la-pgdata`（数据库）、`la-appdata`（上传的资料 + 本地模型）。
+- 基础镜像默认走**国内镜像站**（`docker.m.daocloud.io`）；换官方源或别的源在 `.env` 写
+  `NODE_IMAGE` / `MAVEN_IMAGE` / `JRE_IMAGE` / `PG_IMAGE`，或 `docker compose build --build-arg ...`。
+- 构建缓存不会自动删除：构建完想省盘可 `docker builder prune -f && docker image prune -f`；
+  不再重新构建时还可 `docker rmi node:22-alpine maven:3.9-eclipse-temurin-17`（或对应的国内名）。
 
 ## 多用户在线部署（服务器）
 

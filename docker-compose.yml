@@ -4,7 +4,8 @@
 #   docker compose up -d postgres
 services:
   postgres:
-    image: pgvector/pgvector:pg16
+    # 默认国内镜像站；想用官方：在 .env 里写 PG_IMAGE=pgvector/pgvector:pg16
+    image: ${PG_IMAGE:-docker.m.daocloud.io/pgvector/pgvector:pg16}
     container_name: la-postgres
     restart: unless-stopped
     environment:
@@ -25,7 +26,13 @@ services:
       retries: 12
 
   app:
-    build: .
+    build:
+      context: .
+      # 基础镜像默认国内镜像站；可在 .env 或 --build-arg 覆盖（见 Dockerfile 顶部说明）
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-docker.m.daocloud.io/library/node:22-alpine}
+        MAVEN_IMAGE: ${MAVEN_IMAGE:-docker.m.daocloud.io/library/maven:3.9-eclipse-temurin-17}
+        JRE_IMAGE: ${JRE_IMAGE:-docker.m.daocloud.io/library/eclipse-temurin:17-jre}
     image: learnassist:local
     container_name: la-app
     restart: unless-stopped

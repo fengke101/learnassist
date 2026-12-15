@@ -1,10 +1,20 @@
-# 学习助手 · 单机版镜像
+# 学习助手 · 单机 / 在线镜像（多阶段：node 编前端 → maven 打 jar → JRE 运行）
 # 启动：docker compose up -d --build  →  http://localhost:9090
 # 前端（Vue）在第一个阶段编译成静态文件，随后打进 Spring Boot jar 的 static 目录，
 # 运行期只有 JRE + jar 一个进程，同端口提供页面与接口。
+#
+# 基础镜像默认走国内镜像站（docker.m.daocloud.io）。切回官方源：
+#   docker compose build \
+#     --build-arg NODE_IMAGE=node:22-alpine \
+#     --build-arg MAVEN_IMAGE=maven:3.9-eclipse-temurin-17 \
+#     --build-arg JRE_IMAGE=eclipse-temurin:17-jre
+
+ARG NODE_IMAGE=docker.m.daocloud.io/library/node:22-alpine
+ARG MAVEN_IMAGE=docker.m.daocloud.io/library/maven:3.9-eclipse-temurin-17
+ARG JRE_IMAGE=docker.m.daocloud.io/library/eclipse-temurin:17-jre
 
 # ---------- 1) 前端：Vue + Vite → dist ----------
-FROM node:22-alpine AS web
+FROM ${NODE_IMAGE} AS web
 WORKDIR /src/frontend
 
 COPY frontend/package*.json ./
@@ -27,7 +37,7 @@ RUN set -e; \
 RUN npm run build
 
 # ---------- 2) 后端：Maven 打包（前端 dist 复制进 jar 的 static） ----------
-FROM maven:3.9-eclipse-temurin-17 AS api
+FROM ${MAVEN_IMAGE} AS api
 WORKDIR /src
 # 容器里用阿里云镜像加速依赖下载（和本机 maven-settings.xml 一致）
 RUN mkdir -p /root/.m2 && printf '%s' '<settings><mirrors><mirror><id>aliyun</id><mirrorOf>central</mirrorOf><url>https://maven.aliyun.com/repository/public</url></mirror></mirrors></settings>' > /root/.m2/settings.xml
@@ -36,7 +46,7 @@ COPY --from=web /src/frontend/dist frontend/dist
 RUN mvn -q -f backend/pom.xml -DskipTests package
 
 # ---------- 3) 运行时 ----------
-FROM eclipse-temurin:17-jre
+FROM ${JRE_IMAGE}
 WORKDIR /app
 COPY --from=api /src/backend/target/learnassist-backend-0.1.0-SNAPSHOT.jar /app/app.jar
 ENV SPRING_PROFILES_ACTIVE=prod \
