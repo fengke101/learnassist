@@ -129,7 +129,7 @@ public class ConfigController {
     public ApiResult<Map<String, Object>> getEmbeddingMode() {
         String mode = appConfigService.getString(VectorRetriever.MODE_KEY);
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("mode", "local".equals(mode) ? "local" : "cloud");
+        m.put("mode", "local".equals(mode) ? "local" : ("semantic".equals(mode) ? "semantic" : "cloud"));
         return ApiResult.ok(m);
     }
 
@@ -137,11 +137,11 @@ public class ConfigController {
     @PutMapping("/embedding-mode")
     public ApiResult<Map<String, Object>> saveEmbeddingMode(@RequestBody Map<String, String> body) {
         String mode = body == null ? null : body.get("mode");
-        if (!"local".equals(mode) && !"cloud".equals(mode)) {
-            throw new BizException("处理方式只能是 local 或 cloud");
+        if (!"local".equals(mode) && !"cloud".equals(mode) && !"semantic".equals(mode)) {
+            throw new BizException("处理方式只能是 local、semantic 或 cloud");
         }
         appConfigService.putString(VectorRetriever.MODE_KEY, mode,
-                "向量检索处理方式：local 本地哈希向量 / cloud 外部 EMBED 端点");
+                "向量检索处理方式：local 本地哈希 / semantic 浏览器 MiniLM / cloud 外部 EMBED 端点");
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("mode", mode);
         return ApiResult.ok(m);

@@ -3,6 +3,8 @@ package com.learnassist.model.dto;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 
+import java.util.List;
+
 /** 发送消息入参 */
 @Data
 public class SendMessageDTO {
@@ -15,4 +17,7 @@ public class SendMessageDTO {
 
     /** 选中的预设。为空表示不套预设，完全交给规则链 */
     private Long presetId;
+
+    /** 浏览器端本地语义模型（MiniLM）算好的查询向量，384 维；本地语义检索模式才带 */
+    private List<Float> queryVector;
 }

@@ -174,6 +174,14 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public ChatMessageVO sendStream(Long conversationId, String content, String helpLevel,
+                                    Long presetId, Long userId, float[] queryVector,
+                                    Consumer<String> onDelta, Consumer<String> onTool) {
+        return doSend(conversationId, content, helpLevel, presetId, userId, onDelta, onTool, true, queryVector);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public void attachDocument(Long conversationId, Long documentId, Long userId) {
         getOwned(conversationId, userId);
 
@@ -228,6 +236,14 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
     private ChatMessageVO doSend(Long conversationId, String content, String helpLevel,
                                  Long presetId, Long userId, Consumer<String> onDelta,
                                  Consumer<String> onTool, boolean persistUserMessage) {
+        return doSend(conversationId, content, helpLevel, presetId, userId, onDelta, onTool,
+                persistUserMessage, null);
+    }
+
+    private ChatMessageVO doSend(Long conversationId, String content, String helpLevel,
+                                 Long presetId, Long userId, Consumer<String> onDelta,
+                                 Consumer<String> onTool, boolean persistUserMessage,
+                                 float[] queryVector) {
         Conversation conv = getOwned(conversationId, userId);
 
         // ① 先落用户消息，即使后续调用失败，提问也不会丢
@@ -248,6 +264,7 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
         ctx.setConversationId(conversationId);
         // 用户手选的强度先落进上下文，再由 AiPipeline 决定它和规则链谁优先
         ctx.setUserHelpLevel(helpLevel);
+        ctx.setQueryVector(queryVector);
         applyPreset(ctx, presetId, userId);
 
         // ③ 跑管线

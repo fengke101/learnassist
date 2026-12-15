@@ -30,6 +30,13 @@ export const WHISPER_ASSETS: ModelAsset[] = [
   { label: 'onnxruntime 胶水', url: '/ort/ort-wasm-simd-threaded.mjs', minBytes: 10_000 },
 ]
 
+export const MINILM_ASSETS: ModelAsset[] = [
+  { label: 'MiniLM 配置', url: '/models/Xenova/all-MiniLM-L6-v2/config.json', minBytes: 100, cache: 'transformers' },
+  { label: 'MiniLM 词表', url: '/models/Xenova/all-MiniLM-L6-v2/tokenizer.json', minBytes: 1000, cache: 'transformers' },
+  { label: 'MiniLM tokenizer 配置', url: '/models/Xenova/all-MiniLM-L6-v2/tokenizer_config.json', minBytes: 50, cache: 'transformers' },
+  { label: 'MiniLM 模型', url: '/models/Xenova/all-MiniLM-L6-v2/onnx/model_quantized.onnx', minBytes: 20_000_000, cache: 'transformers' },
+]
+
 export const OCR_ASSETS: ModelAsset[] = [
   { label: 'OCR worker', url: '/tesseract/worker.min.js', minBytes: 50_000 },
   { label: 'OCR 中文语言包（chi_sim）', url: '/tesseract/lang/chi_sim.traineddata.gz', minBytes: 1_000_000, cache: 'idb', cacheKey: './chi_sim.traineddata' },

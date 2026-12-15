@@ -38,6 +38,14 @@ public interface ChatService {
                              Long presetId, Long userId, Consumer<String> onDelta,
                              Consumer<String> onTool);
 
+    /**
+     * 流式发消息（带预计算的查询向量）。queryVector 来自浏览器端本地语义模型，
+     * 只在 embedding-mode=semantic 时使用，其它模式忽略它。
+     */
+    ChatMessageVO sendStream(Long conversationId, String content, String helpLevel,
+                             Long presetId, Long userId, float[] queryVector,
+                             Consumer<String> onDelta, Consumer<String> onTool);
+
     /** 把一份文档挂到这个会话上，之后的检索会优先用它 */
     void attachDocument(Long conversationId, Long documentId, Long userId);
 

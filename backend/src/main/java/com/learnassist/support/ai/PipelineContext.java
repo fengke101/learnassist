@@ -26,6 +26,9 @@ public class PipelineContext {
     /** 用户这次说的话 */
     private String question;
 
+    /** 浏览器端本地语义模型（MiniLM 384 维）算好的查询向量，embedding-mode=semantic 时使用 */
+    private float[] queryVector;
+
     /** 最近几轮历史，格式 [(role, content)] */
     private List<HistoryTurn> history = new ArrayList<>();
 

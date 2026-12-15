@@ -3,6 +3,8 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { conversationApi } from '@/api/modules/conversation'
+import { embeddingModeApi } from '@/api/modules/misc'
+import { embedText } from '@/utils/localEmbedding'
 import { documentApi } from '@/api/modules/document'
 import { presetApi, type Preset } from '@/api/modules/preset'
 import { helpEventApi } from '@/api/modules/helpEvent'
@@ -308,6 +310,20 @@ async function onSend() {
  * <p>每段都要从数组里取回代理对象再改——直接改 push 进去的那个原始对象
  * 不会触发 Vue 的响应式更新，气泡会一直是空的。
  */
+/**
+ * 本地语义检索模式：发送前在浏览器里算问题的 384 维向量，随请求带给后端。
+ * 其它模式（或算向量失败）返回 undefined——后端照常走哈希/外部端点/关键词。
+ */
+async function computeQueryVector(text: string): Promise<number[] | undefined> {
+  try {
+    if ((await embeddingModeApi.get()).mode !== 'semantic') return undefined
+    return await embedText(text)
+  } catch (e) {
+    console.warn('本地语义向量计算失败，回退服务端检索：', e)
+    return undefined
+  }
+}
+
 async function sendWithStream(cid: number, content: string) {
   localMessages.value.push({
     id: -Date.now(),
@@ -321,6 +337,7 @@ async function sendWithStream(cid: number, content: string) {
   scrollToBottom()
 
   try {
+    const queryVector = await computeQueryVector(content)
     const reply = await conversationApi.sendStream(
       cid,
       content,
@@ -334,6 +351,7 @@ async function sendWithStream(cid: number, content: string) {
         scrollToBottom()
       },
       onToolCall,
+      queryVector,
     )
     toolStatus.value = ''
     localMessages.value.splice(idx, 1, reply)

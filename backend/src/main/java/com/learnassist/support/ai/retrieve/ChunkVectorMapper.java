@@ -46,6 +46,29 @@ public interface ChunkVectorMapper {
                                                 @Param("modelKey") String modelKey,
                                                 @Param("limit") int limit);
 
+    /** 某用户可检索的 chunk 总数（分母） */
+    @Select("""
+            SELECT count(*)
+            FROM document_chunk c
+            JOIN document d ON d.id = c.document_id
+            WHERE d.user_id = #{userId}
+              AND d.status = 'READY'
+              AND c.review_state <> 'REJECTED'
+            """)
+    long countUserChunks(@Param("userId") Long userId);
+
+    /** 校验这些 chunk 是否属于当前用户（防越权写入向量） */
+    @Select("""
+            <script>
+            SELECT c.id FROM document_chunk c
+            JOIN document d ON d.id = c.document_id
+            WHERE d.user_id = #{userId}
+              AND c.id IN
+              <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+    List<Long> findOwnedChunkIds(@Param("userId") Long userId, @Param("ids") List<Long> ids);
+
     /** 某文档的全部知识块，解析完成后按它整篇算向量 */
     @Select("""
             SELECT c.*

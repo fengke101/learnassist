@@ -118,8 +118,50 @@ export const ocrModeApi = {
   },
 }
 
-/** 向量检索的处理方式：服务端本地哈希向量 / 调外部 EMBED 端点 */
-export type EmbeddingMode = 'local' | 'cloud'
+/** 向量检索的处理方式：local 服务端哈希 / semantic 浏览器 MiniLM / cloud 外部 EMBED 端点 */
+export type EmbeddingMode = 'local' | 'semantic' | 'cloud'
+
+export interface SemanticStatus {
+  modelKey: string
+  total: number
+  missing: number
+}
+
+export interface SemanticChunk {
+  id: number
+  content: string
+}
+
+export const semanticApi = {
+  status(): Promise<SemanticStatus> {
+    return pick({
+      mock: () => ({ modelKey: 'local-minilm-l6-v2', total: 0, missing: 0 }),
+      empty: () => ({ modelKey: 'local-minilm-l6-v2', total: 0, missing: 0 }),
+      api: () => http.get<SemanticStatus>('/api/semantic/status'),
+      delay: 120,
+    })
+  },
+
+  missingChunks(limit = 8): Promise<SemanticChunk[]> {
+    return pick({
+      mock: () => [],
+      empty: () => [],
+      api: () => http.get<SemanticChunk[]>('/api/semantic/chunks', { limit }),
+      delay: 60,
+    })
+  },
+
+  saveEmbeddings(rows: { chunkId: number; vector: number[] }[]): Promise<{ saved: number; skipped: number }> {
+    return pick({
+      mock: () => ({ saved: rows.length, skipped: 0 }),
+      empty: () => {
+        throw new Error('后端尚未就绪，无法保存语义向量')
+      },
+      api: () => http.post<{ saved: number; skipped: number }>('/api/semantic/embeddings', { rows }),
+      delay: 60,
+    })
+  },
+}
 
 export interface EmbeddingModeConfig {
   mode: EmbeddingMode

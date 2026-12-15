@@ -7,6 +7,7 @@ import {
   asrModeApi,
   ocrModeApi,
   embeddingModeApi,
+  semanticApi,
   localModelsApi,
   dataExportApi,
   type AsrMode,
@@ -19,6 +20,7 @@ import { useAsync } from '@/composables/useAsync'
 import { useLayoutStore } from '@/stores/layout'
 import { errorText, toast } from '@/utils/feedback'
 import { findMissingAssets, OCR_ASSETS, WHISPER_ASSETS } from '@/utils/localModelAssets'
+import { embedTexts } from '@/utils/localEmbedding'
 import type {
   ConnectionTestResult,
   LlmConfig,
@@ -36,6 +38,7 @@ onMounted(() => {
   void loadAsrMode()
   void loadOcrMode()
   void loadEmbeddingMode()
+  void loadSemanticStatus()
   void checkLocalModels()
   void loadSummary()
 })
@@ -529,11 +532,53 @@ async function pickEmbeddingMode(m: EmbeddingMode) {
   try {
     await embeddingModeApi.save(m)
     embeddingMode.value = m
-    toast.success(m === 'local' ? '已切换到本地哈希向量' : '已切换到云端 EMBED 端点')
+    const label = m === 'local' ? '本地哈希向量' : m === 'semantic' ? '本地语义模型（MiniLM）' : '云端 EMBED 端点'
+    toast.success(`已切换到${label}`)
+    if (m === 'semantic') void loadSemanticStatus()
   } catch (e) {
     toast.error(errorText(e))
   } finally {
     savingEmbeddingMode.value = false
+  }
+}
+
+const semanticStatus = ref<{ total: number; missing: number } | null>(null)
+const indexingSemantic = ref(false)
+const semanticDone = ref(0)
+
+async function loadSemanticStatus() {
+  try {
+    const s = await semanticApi.status()
+    semanticStatus.value = { total: s.total, missing: s.missing }
+  } catch {
+    semanticStatus.value = null
+  }
+}
+
+async function buildSemanticIndex() {
+  if (indexingSemantic.value) return
+  indexingSemantic.value = true
+  semanticDone.value = 0
+  try {
+    for (;;) {
+      const batch = await semanticApi.missingChunks(8)
+      if (!batch.length) break
+      const vecs = await embedTexts(batch.map((c) => c.content))
+      await semanticApi.saveEmbeddings(batch.map((c, i) => ({ chunkId: c.id, vector: vecs[i]! })))
+      semanticDone.value += batch.length
+      if (semanticStatus.value) {
+        semanticStatus.value = {
+          ...semanticStatus.value,
+          missing: Math.max(0, semanticStatus.value.missing - batch.length),
+        }
+      }
+    }
+    await loadSemanticStatus()
+    toast.success('本地语义索引建立完成')
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    indexingSemantic.value = false
   }
 }
 
@@ -1158,6 +1203,24 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
 
         <button
           class="mode-card"
+          :class="{ 'is-on': embeddingMode === 'semantic' }"
+          :disabled="savingEmbeddingMode"
+          @click="pickEmbeddingMode('semantic')"
+        >
+          <div class="mode-card__head">
+            <span class="mode-card__title">本地语义模型</span>
+            <span v-if="embeddingMode === 'semantic'" class="mode-card__on">当前</span>
+          </div>
+          <p class="mode-card__desc">浏览器里跑 all-MiniLM-L6-v2（384 维），按语义相似度检索</p>
+          <ul class="mode-card__pros">
+            <li>检索质量比哈希向量高一个档次</li>
+            <li>模型在浏览器里跑，不调外部 API</li>
+          </ul>
+          <div class="mode-card__cost">代价：模型约 23 MB（浏览器缓存）· 首次要逐块建语义索引</div>
+        </button>
+
+        <button
+          class="mode-card"
           :class="{ 'is-on': embeddingMode === 'cloud' }"
           :disabled="savingEmbeddingMode"
           @click="pickEmbeddingMode('cloud')"
@@ -1173,6 +1236,27 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
           </ul>
           <div class="mode-card__cost">代价：需要联网与 API Key · 按量计费 · 向量维度须为 1536，没配端点时自动落回本地</div>
         </button>
+      </div>
+
+      <div v-if="embeddingMode === 'semantic'" class="mode-local" style="margin-top: 10px">
+        <p>
+          本地语义检索：浏览器端 all-MiniLM-L6-v2（384 维）给知识块建向量；
+          发消息时浏览器会先把问题的向量一起传给后端做检索。
+        </p>
+        <p class="model-state">
+          <template v-if="semanticStatus">
+            已建 {{ semanticStatus.total - semanticStatus.missing }} / {{ semanticStatus.total }} 块
+          </template>
+          <template v-else>索引状态尚未加载</template>
+          <button
+            type="button"
+            class="model-state__btn"
+            :disabled="indexingSemantic"
+            @click="buildSemanticIndex"
+          >
+            {{ indexingSemantic ? `建索引中…（已完成 ${semanticDone} 块）` : '用本地模型建立语义索引' }}
+          </button>
+        </p>
       </div>
     </section>
 

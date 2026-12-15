@@ -81,7 +81,7 @@ public class ChatController {
         Thread worker = new Thread(() -> {
             try {
                 ChatMessageVO vo = chatService.sendStream(id, dto.getContent(), dto.getHelpLevel(),
-                        dto.getPresetId(), userId,
+                        dto.getPresetId(), userId, toFloats(dto.getQueryVector()),
                         delta -> push(emitter, "delta", delta),
                         tool -> push(emitter, "tool", tool));
                 emitter.send(SseEmitter.event().name("done").data(vo));
@@ -114,6 +114,19 @@ public class ChatController {
     @PostMapping("/{id}/hint")
     public ApiResult<ChatMessageVO> hint(@PathVariable Long id) {
         return ApiResult.ok(chatService.hint(id, authService.currentUserId()));
+    }
+
+    /** DTO 里的 Float 列表转 float[]；空列表返回 null（表示没带向量） */
+    private static float[] toFloats(List<Float> list) {
+        if (list == null || list.isEmpty()) {
+            return null;
+        }
+        float[] out = new float[list.size()];
+        for (int i = 0; i < out.length; i++) {
+            Float v = list.get(i);
+            out[i] = v == null ? 0f : v;
+        }
+        return out;
     }
 
     /**

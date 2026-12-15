@@ -37,8 +37,11 @@ public class VectorRetriever implements Retriever {
     private final LocalVectorRetriever localRetriever;
     private final com.learnassist.service.AppConfigService appConfigService;
 
-    /** app_config 里的键：local 强制走本地哈希向量，cloud 外部端点优先、本地兜底 */
+    /** app_config 里的键：local 哈希向量 / semantic 浏览器 MiniLM 向量 / cloud 外部 EMBED 端点 */
     public static final String MODE_KEY = "retrieval.embedding-mode";
+
+    /** 浏览器端 MiniLM（384 维）写入 document_embedding 时用的 model_key（向量补零到 1536） */
+    public static final String SEMANTIC_MODEL_KEY = "local-minilm-l6-v2";
 
     @Override
     public String name() {
@@ -47,8 +50,12 @@ public class VectorRetriever implements Retriever {
 
     @Override
     public List<RetrievalHit> retrieve(PipelineContext ctx, int limit) {
-        if ("local".equalsIgnoreCase(appConfigService.getString(MODE_KEY))) {
+        String mode = appConfigService.getString(MODE_KEY);
+        if ("local".equalsIgnoreCase(mode)) {
             return localRetriever.retrieve(ctx, limit);
+        }
+        if ("semantic".equalsIgnoreCase(mode)) {
+            return semanticRetrieve(ctx, limit);
         }
         ResolvedEndpoint embedEndpoint = embedEndpointResolver.resolve(ctx.getUserId());
         if (embedEndpoint != null) {
@@ -58,6 +65,39 @@ public class VectorRetriever implements Retriever {
             }
         }
         return localRetriever.retrieve(ctx, limit);
+    }
+
+    /**
+     * 本地语义检索：用浏览器端 MiniLM 算好的查询向量（384 维，补零到 1536）查向量表，
+     * model_key 与浏览器写入的 chunk 向量一致。没带向量或查不到就落回本地哈希。
+     */
+    private List<RetrievalHit> semanticRetrieve(PipelineContext ctx, int limit) {
+        float[] qv = ctx.getQueryVector();
+        if (qv == null || qv.length == 0) {
+            log.debug("semantic 模式但请求没带 queryVector，落回本地哈希");
+            return localRetriever.retrieve(ctx, limit);
+        }
+        try {
+            float[] padded = padToModelDim(qv);
+            List<RetrievalHit> hits = chunkMapper.searchByVector(
+                    ctx.getUserId(), LocalEmbeddingModel.toPgLiteral(padded), SEMANTIC_MODEL_KEY, limit);
+            if (!hits.isEmpty()) {
+                return hits;
+            }
+        } catch (Exception e) {
+            log.warn("本地语义检索失败，落回本地哈希：{}", e.getMessage());
+        }
+        return localRetriever.retrieve(ctx, limit);
+    }
+
+    /** 384 维语义向量补零到向量列宽（余弦相似度下与 384 维等价） */
+    private static float[] padToModelDim(float[] v) {
+        if (v.length == LocalEmbeddingModel.DIM) {
+            return v;
+        }
+        float[] out = new float[LocalEmbeddingModel.DIM];
+        System.arraycopy(v, 0, out, 0, Math.min(v.length, out.length));
+        return out;
     }
 
     /** 走外部嵌入模型。任何一步不成立都返回空，让上层落到本地通道 */

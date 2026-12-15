@@ -64,6 +64,7 @@ export const conversationApi = {
     presetId: number | null | undefined,
     onDelta: (text: string) => void,
     onTool?: (name: string) => void,
+    queryVector?: number[],
   ): Promise<ChatMessage> {
     if (DATA_SOURCE !== 'api') {
       const msg = await conversationApi.send(conversationId, content, helpLevel, presetId)
@@ -76,7 +77,7 @@ export const conversationApi = {
 
     await postStream(
       `/api/conversations/${conversationId}/messages/stream`,
-      { content, helpLevel, presetId },
+      { content, helpLevel, presetId, queryVector },
       {
         onDelta,
         onDone: (payload) => {
