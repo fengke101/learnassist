@@ -27,6 +27,7 @@ COPY frontend ./
 RUN set -e; \
     mkdir -p public/ort src/ort public/tesseract/core public/tesseract/lang; \
     cp node_modules/onnxruntime-web/dist/*.wasm public/ort/; \
+    cp node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs public/ort/; \
     cp node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs src/ort/; \
     cp node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs src/ort/; \
     cp node_modules/tesseract.js/dist/worker.min.js public/tesseract/; \

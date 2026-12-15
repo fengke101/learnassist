@@ -12,6 +12,7 @@ cd "$(dirname "$0")/../frontend"
 echo "[1/4] 复制 onnxruntime 的 wasm 与 mjs"
 mkdir -p public/ort src/ort
 cp node_modules/onnxruntime-web/dist/*.wasm public/ort/
+cp node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs public/ort/
 cp node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs src/ort/
 cp node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs src/ort/
 
