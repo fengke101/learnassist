@@ -3,6 +3,8 @@ package com.learnassist.support.ai.retrieve;
 import com.learnassist.mapper.DocumentMapper;
 import com.learnassist.model.entity.Document;
 import com.learnassist.model.entity.DocumentChunk;
+import com.learnassist.service.AppConfigService;
+import com.learnassist.support.llm.ResolvedEndpoint;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -24,9 +26,9 @@ import java.util.concurrent.ConcurrentHashMap;
  *       但还没算向量的知识块补上（一上线就有数据可检索，不用用户重传文件）。</li>
  * </ul>
  *
- * <p>只用本地 {@link LocalEmbeddingModel}，不调外部 API。
- * 外部 EMBED 端点的 chunk 向量需要批量请求 + 计费控制，不属于"本地兜底"这一档，
- * 检索侧仍会优先尝试外部端点（见 {@link VectorRetriever}）。
+ * <p>本地 {@link LocalEmbeddingModel} 每次都会写（兜底）。
+ * 向量检索模式为 cloud 且用户配了 EMBED 端点时，另按外部模型写一份
+ * （model_key 不同，两份向量互不混比）；没有外部端点时跳过。
  */
 @Slf4j
 @Component
@@ -47,9 +49,15 @@ public class ChunkVectorIndexer {
     /** 同一用户两次补算的间隔，避免连环提问时反复扫表 */
     private static final long BACKFILL_INTERVAL_MS = 10_000L;
 
+    /** 单次文档索引最多调多少次外部 EMBED（每块一次请求，防止长文档一次解析打爆账单） */
+    private static final int EXTERNAL_BATCH_LIMIT = 200;
+
     private final ChunkVectorMapper vectorMapper;
     private final DocumentMapper documentMapper;
     private final LocalEmbeddingModel localModel;
+    private final AppConfigService appConfigService;
+    private final VectorRetriever vectorRetriever;
+    private final EmbeddingClient embeddingClient;
 
     private final Map<Long, Long> lastBackfillAt = new ConcurrentHashMap<>();
 
@@ -78,6 +86,9 @@ public class ChunkVectorIndexer {
             int written = writeVectors(chunks);
             log.info("document#{} 本地向量索引完成：{} 块 → 写入 {} 条",
                     documentId, chunks.size(), written);
+            if ("cloud".equalsIgnoreCase(appConfigService.getString(VectorRetriever.MODE_KEY))) {
+                written += writeExternalVectors(doc, chunks);
+            }
             return written;
         } catch (Exception e) {
             // 索引失败不该影响解析结果——检索侧还有关键词兜底
@@ -118,6 +129,53 @@ public class ChunkVectorIndexer {
             return written;
         } catch (Exception e) {
             log.warn("用户#{} 补算本地向量失败：{}", userId, e.getMessage());
+            return 0;
+        }
+    }
+
+    /** 按外部 EMBED 端点算一份向量。任何一步失败都放弃剩余块，不影响本地向量 */
+    private int writeExternalVectors(Document doc, List<DocumentChunk> chunks) {
+        ResolvedEndpoint endpoint = vectorRetriever.resolveEmbedEndpoint(doc.getUserId());
+        if (endpoint == null) {
+            return 0;
+        }
+        List<Map<String, Object>> rows = new ArrayList<>();
+        List<Long> ids = new ArrayList<>();
+        int tried = 0;
+        for (DocumentChunk chunk : chunks) {
+            if (tried >= EXTERNAL_BATCH_LIMIT) {
+                log.info("document#{} 外部向量只写了前 {} 块，剩余留待下次", doc.getId(), tried);
+                break;
+            }
+            tried++;
+            try {
+                float[] vec = embeddingClient.embed(chunk.getContent(), endpoint);
+                if (vec == null || vec.length != LocalEmbeddingModel.DIM) {
+                    log.warn("外部 EMBED 返回 {} 维，与向量列 {} 维不一致，放弃外部向量",
+                            vec == null ? 0 : vec.length, LocalEmbeddingModel.DIM);
+                    break;
+                }
+                Map<String, Object> row = new HashMap<>(2);
+                row.put("chunkId", chunk.getId());
+                row.put("vec", LocalEmbeddingModel.toPgLiteral(vec));
+                rows.add(row);
+                ids.add(chunk.getId());
+            } catch (Exception e) {
+                log.warn("外部向量化第 {} 块失败：{}", tried, e.getMessage());
+                break;
+            }
+        }
+        if (rows.isEmpty()) {
+            return 0;
+        }
+        try {
+            vectorMapper.deleteByChunkIds(ids, endpoint.modelKey());
+            vectorMapper.insertBatch(rows, endpoint.modelKey(), LocalEmbeddingModel.DIM);
+            log.info("document#{} 外部向量索引完成：{} 块（模型 {}）",
+                    doc.getId(), rows.size(), endpoint.modelKey());
+            return rows.size();
+        } catch (Exception e) {
+            log.warn("document#{} 外部向量写入失败：{}", doc.getId(), e.getMessage());
             return 0;
         }
     }

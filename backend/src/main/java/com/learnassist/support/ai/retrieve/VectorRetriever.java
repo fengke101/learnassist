@@ -97,7 +97,7 @@ public class VectorRetriever implements Retriever {
     }
 
     /** 取用户配置的 EMBED 端点并解析成可调用对象 */
-    private ResolvedEndpoint resolveEmbedEndpoint(Long userId) {
+    public ResolvedEndpoint resolveEmbedEndpoint(Long userId) {
         List<LlmEndpoint> list = endpointMapper.selectList(Wrappers.<LlmEndpoint>lambdaQuery()
                 .eq(LlmEndpoint::getUserId, userId)
                 .eq(LlmEndpoint::getScope, "EMBED")
