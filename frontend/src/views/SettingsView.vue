@@ -19,7 +19,13 @@ import { presetApi, type Preset } from '@/api/modules/preset'
 import { useAsync } from '@/composables/useAsync'
 import { useLayoutStore } from '@/stores/layout'
 import { errorText, toast } from '@/utils/feedback'
-import { findMissingAssets, MINILM_ASSETS, OCR_ASSETS, WHISPER_ASSETS } from '@/utils/localModelAssets'
+import {
+  downloadAssetsToBrowserCache,
+  findMissingAssets,
+  MINILM_ASSETS,
+  OCR_ASSETS,
+  WHISPER_ASSETS,
+} from '@/utils/localModelAssets'
 import { embedTexts } from '@/utils/localEmbedding'
 import type {
   ConnectionTestResult,
@@ -39,6 +45,7 @@ onMounted(() => {
   void loadOcrMode()
   void loadEmbeddingMode()
   void loadSemanticStatus()
+  void loadModelDelivery()
   void checkLocalModels()
   void loadSummary()
 })
@@ -465,18 +472,39 @@ const minilmMissing = ref<string[] | null>(null)
 const checkingModels = ref(false)
 const downloadingWhisper = ref(false)
 const downloadingMinilm = ref(false)
+const whisperDownloadProgress = ref('')
+const minilmDownloadProgress = ref('')
+
+/** 本地模型从哪来：server = 服务端磁盘（单机）；client = 浏览器各自缓存（多用户在线） */
+const modelDelivery = ref<'server' | 'client'>('server')
+
+async function loadModelDelivery() {
+  try {
+    modelDelivery.value = (await localModelsApi.delivery()).delivery
+  } catch {
+    modelDelivery.value = 'server'
+  }
+}
 
 async function downloadMinilmModels() {
   if (downloadingMinilm.value) return
   downloadingMinilm.value = true
   try {
-    const res = await localModelsApi.downloadMinilm()
-    toast.success(`已下载 ${res.downloaded.length} 个文件，跳过 ${res.skipped.length} 个`)
+    if (modelDelivery.value === 'client') {
+      const res = await downloadAssetsToBrowserCache(MINILM_ASSETS, (d, t) => {
+        minilmDownloadProgress.value = `${d}/${t}`
+      })
+      toast.success(`已下载到浏览器缓存：${res.downloaded} 个文件，跳过 ${res.skipped} 个`)
+    } else {
+      const res = await localModelsApi.downloadMinilm()
+      toast.success(`已下载 ${res.downloaded.length} 个文件，跳过 ${res.skipped.length} 个`)
+    }
     await checkLocalModels()
   } catch (e) {
     toast.error(errorText(e))
   } finally {
     downloadingMinilm.value = false
+    minilmDownloadProgress.value = ''
   }
 }
 
@@ -484,13 +512,21 @@ async function downloadWhisperModels() {
   if (downloadingWhisper.value) return
   downloadingWhisper.value = true
   try {
-    const res = await localModelsApi.downloadWhisper()
-    toast.success(`已下载 ${res.downloaded.length} 个文件，跳过 ${res.skipped.length} 个`)
+    if (modelDelivery.value === 'client') {
+      const res = await downloadAssetsToBrowserCache(WHISPER_ASSETS, (d, t) => {
+        whisperDownloadProgress.value = `${d}/${t}`
+      })
+      toast.success(`已下载到浏览器缓存：${res.downloaded} 个文件，跳过 ${res.skipped} 个`)
+    } else {
+      const res = await localModelsApi.downloadWhisper()
+      toast.success(`已下载 ${res.downloaded.length} 个文件，跳过 ${res.skipped.length} 个`)
+    }
     await checkLocalModels()
   } catch (e) {
     toast.error(errorText(e))
   } finally {
     downloadingWhisper.value = false
+    whisperDownloadProgress.value = ''
   }
 }
 
@@ -1115,8 +1151,8 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
           本地模式在浏览器里跑 Whisper：转写在前端完成，音频不出本机，识别出的文本再作为文档入库。
         </p>
         <p class="mode-local__warn">
-          模型权重放后端 <code>data/models</code>（由 <code>/models/**</code> 同源提供）。首次使用可点下方
-          「一键下载」，或运行 <code>scripts/fetch-models.sh</code>，之后走浏览器缓存。
+          模型权重首次使用时可点下方按钮下载：单机部署落到服务端 <code>data/models</code>，
+          多用户在线部署则下载到各自浏览器的缓存（服务端不落盘），之后走浏览器缓存。
         </p>
         <p class="model-state">
           <template v-if="checkingModels && whisperMissing === null">正在检查 Whisper 模型文件…</template>
@@ -1131,9 +1167,19 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
               :disabled="downloadingWhisper"
               @click="downloadWhisperModels"
             >
-              {{ downloadingWhisper ? '下载中…' : '一键下载 Whisper 模型（约 40 MB）' }}
+              {{
+                downloadingWhisper
+                  ? modelDelivery === 'client'
+                    ? `下载到浏览器中… ${whisperDownloadProgress}`
+                    : '下载中…'
+                  : modelDelivery === 'client'
+                    ? '下载到浏览器缓存（约 40 MB）'
+                    : '一键下载 Whisper 模型（约 40 MB）'
+              }}
             </button>
-            <span v-if="!downloadingWhisper"> 或运行 <code>scripts/fetch-models.sh</code></span>
+            <span v-if="modelDelivery === 'server' && !downloadingWhisper">
+              或运行 <code>scripts/fetch-models.sh</code>
+            </span>
           </template>
         </p>
       </div>
@@ -1285,7 +1331,15 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
               :disabled="downloadingMinilm"
               @click="downloadMinilmModels"
             >
-              {{ downloadingMinilm ? '下载中…' : '一键下载 MiniLM（约 23 MB）' }}
+              {{
+                downloadingMinilm
+                  ? modelDelivery === 'client'
+                    ? `下载到浏览器中… ${minilmDownloadProgress}`
+                    : '下载中…'
+                  : modelDelivery === 'client'
+                    ? '下载到浏览器缓存（约 23 MB）'
+                    : '一键下载 MiniLM（约 23 MB）'
+              }}
             </button>
           </template>
           <template v-else>正在检查 MiniLM 模型文件…</template>

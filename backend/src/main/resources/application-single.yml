@@ -4,3 +4,5 @@
 learnassist:
   local-user:
     enabled: true
+  local-models:
+    delivery: server

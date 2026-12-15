@@ -54,6 +54,9 @@ SPRING_PROFILES_ACTIVE=prod docker compose up -d --build
 - 建议前面加 HTTPS 反向代理；同源单端口部署不需要改 CORS，反代换了域名时设 `learnassist.cors.allowed-origins`。
 - 语音识别 / OCR / 向量检索的处理方式与 ASR 端点**按用户存储**（`user_config`，没设过回退 `app_config`
   的全局默认）；解析音频时按文档所属用户取 ASR 端点，互不影响。
+- 本地模型（Whisper / MiniLM）在在线模式下**不落服务端磁盘**：设置页点「下载到浏览器缓存」，
+  经后端透传代理 `/api/local-models/proxy/**`（只转发、不保存）拉取，写进各浏览器自己的 Cache Storage。
+  （`learnassist.local-models.delivery`：`client` 多用户在线 / `server` 单机，dev 与 single profile 为 server。）
 
 ## 本地开发
 
@@ -93,6 +96,13 @@ java -jar target/learnassist-backend-0.1.0-SNAPSHOT.jar --spring.profiles.active
 | onnxruntime-web wasm + glue | 推理运行时 | ~83 MB | public/ort → dist |
 
 也可以跑 `scripts/fetch-models.sh` 一次拉齐（从 node_modules 复制运行时 + 从 hf-mirror 下权重到 `backend/data/models`）。
+
+投递方式（`learnassist.local-models.delivery`）：
+
+| 部署 | delivery | 模型去哪 | 一键下载按钮 |
+|---|---|---|---|
+| 单机（dev / single / Docker 默认） | `server` | 服务端 `data/models`，由 `/models/**` 提供 | 「一键下载 Whisper 模型 / MiniLM」→ 服务端拉 |
+| 多用户在线（`SPRING_PROFILES_ACTIVE=prod`） | `client` | 各浏览器 Cache Storage（服务端不落盘） | 「下载到浏览器缓存」→ 浏览器经 `/api/local-models/proxy/**` 透传拉取 |
 
 ## 团队协作约定
 

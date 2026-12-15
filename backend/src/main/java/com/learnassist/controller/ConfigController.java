@@ -1,6 +1,7 @@
 package com.learnassist.controller;
 
 import com.learnassist.common.exception.BizException;
+import com.learnassist.common.exception.ErrorCode;
 import com.learnassist.common.result.ApiResult;
 import com.learnassist.model.dto.AsrEndpointDTO;
 import com.learnassist.service.AppConfigService;
@@ -11,6 +12,7 @@ import com.learnassist.support.doc.LocalModelDownloader;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -90,17 +92,45 @@ public class ConfigController {
         return ApiResult.ok(m);
     }
 
-    /* ==================== 本地模型权重：服务端一键下载 ==================== */
+    /* ==================== 本地模型权重：投递方式 + 服务端一键下载 ==================== */
 
-    @Operation(summary = "一键下载 Whisper 本地模型（约 40 MB）")
+    /**
+     * 模型从哪来：server = 下到服务端 data/models 由 /models/** 提供（单机）；
+     * client = 各浏览器自己下载进 Cache Storage（多用户在线，服务端不落盘）。
+     */
+    @Value("${learnassist.local-models.delivery:client}")
+    private String localModelDelivery;
+
+    private boolean serverDelivery() {
+        return "server".equalsIgnoreCase(localModelDelivery);
+    }
+
+    private void requireServerDelivery() {
+        if (!serverDelivery()) {
+            throw new BizException(ErrorCode.FORBIDDEN,
+                    "当前是在线部署：本地模型由各自浏览器缓存，请在设置页点「下载到浏览器缓存」");
+        }
+    }
+
+    @Operation(summary = "本地模型投递方式：server 服务端磁盘 / client 浏览器缓存")
+    @GetMapping("/local-models/delivery")
+    public ApiResult<Map<String, Object>> delivery() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("delivery", serverDelivery() ? "server" : "client");
+        return ApiResult.ok(m);
+    }
+
+    @Operation(summary = "一键下载 Whisper 本地模型（约 40 MB，仅单机部署）")
     @PostMapping("/local-models/whisper/download")
     public ApiResult<Map<String, Object>> downloadWhisper() {
+        requireServerDelivery();
         return ApiResult.ok(localModelDownloader.downloadWhisper());
     }
 
-    @Operation(summary = "一键下载 MiniLM 句向量模型（约 23 MB）")
+    @Operation(summary = "一键下载 MiniLM 句向量模型（约 23 MB，仅单机部署）")
     @PostMapping("/local-models/minilm/download")
     public ApiResult<Map<String, Object>> downloadMinilm() {
+        requireServerDelivery();
         return ApiResult.ok(localModelDownloader.downloadMinilm());
     }
 

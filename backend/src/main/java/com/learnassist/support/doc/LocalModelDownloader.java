@@ -61,6 +61,20 @@ public class LocalModelDownloader {
         this.root = Path.of(root).toAbsolutePath().normalize();
     }
 
+    /** 允许浏览器端代理下载的文件白名单（防 SSRF / 任意路径） */
+    public static boolean isKnownFile(String repo, String file) {
+        if (file == null || repo == null) {
+            return false;
+        }
+        if (WHISPER_REPO.equals(repo)) {
+            return WHISPER_FILES.contains(file);
+        }
+        if (MINILM_REPO.equals(repo)) {
+            return MINILM_FILES.contains(file);
+        }
+        return false;
+    }
+
     public Map<String, Object> downloadWhisper() {
         return download(WHISPER_REPO, WHISPER_FILES);
     }

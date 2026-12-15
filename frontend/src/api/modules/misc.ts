@@ -196,7 +196,19 @@ export interface LocalModelDownloadResult {
   skipped: string[]
 }
 
+/** 本地模型从哪来：server = 服务端磁盘（单机）；client = 浏览器各自缓存（多用户在线） */
+export type ModelDelivery = 'server' | 'client'
+
 export const localModelsApi = {
+  delivery(): Promise<{ delivery: ModelDelivery }> {
+    return pick({
+      mock: () => ({ delivery: 'server' as ModelDelivery }),
+      empty: () => ({ delivery: 'server' as ModelDelivery }),
+      api: () => http.get<{ delivery: ModelDelivery }>('/api/config/local-models/delivery'),
+      delay: 60,
+    })
+  },
+
   downloadWhisper(): Promise<LocalModelDownloadResult> {
     return pick({
       mock: () => ({ dir: '(mock)', downloaded: [], skipped: [] }),

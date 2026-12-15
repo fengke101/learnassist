@@ -37,6 +37,10 @@ learnassist:
     enabled: false
     username: local
     password: local
+  local-models:
+    # server = 模型下到服务端 data/models，由 /models/** 提供（单机部署）
+    # client = 各浏览器自己下载进 Cache Storage（多用户在线），服务端不落盘
+    delivery: client
 
 springdoc:
   swagger-ui:

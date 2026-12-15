@@ -111,6 +111,68 @@ export async function findMissingAssets(assets: ModelAsset[]): Promise<ModelAsse
   return results.filter((x): x is ModelAsset => x !== null)
 }
 
+/**
+ * 多用户在线部署的下载通道：从服务端透传代理（/api/local-models/proxy/**，
+ * 服务端不落盘）把模型字节拉进浏览器自己的 Cache Storage（transformers-cache），
+ * 之后 transformers.js 按 /models/... 的缓存键命中，不再访问网络。
+ * 只处理 /models/ 下的权重；/ort、/tesseract 运行时随前端静态资源走。
+ */
+export async function downloadAssetsToBrowserCache(
+  assets: ModelAsset[],
+  onProgress?: (done: number, total: number) => void,
+): Promise<{ downloaded: number; skipped: number }> {
+  if (typeof caches === 'undefined') {
+    throw new Error('当前浏览器不支持 Cache Storage，无法缓存本地模型')
+  }
+  const targets = assets.filter((a) => a.url.startsWith('/models/'))
+  const cache = await caches.open('transformers-cache')
+  const token = localStorage.getItem('la-token') ?? ''
+  let downloaded = 0
+  let skipped = 0
+  let done = 0
+  for (const a of targets) {
+    const hit = await cache.match(a.url)
+    if (hit) {
+      skipped++
+    } else {
+      // /models/Xenova/whisper-tiny/config.json → /api/local-models/proxy/Xenova/whisper-tiny/config.json
+      const proxyUrl = '/api/local-models/proxy/' + a.url.slice('/models/'.length)
+      // 上游（hf-mirror）偶发 502，同文件重试两次再报错
+      let res: Response | null = null
+      let lastErr = ''
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          res = await fetch(proxyUrl, { headers: token ? { 'la-token': token } : {} })
+          if (res.ok) break
+          lastErr = 'HTTP ' + res.status
+        } catch (e) {
+          lastErr = e instanceof Error ? e.message : String(e)
+          res = null
+        }
+        if (attempt < 3) await new Promise((r) => setTimeout(r, 900 * attempt))
+      }
+      if (!res || !res.ok) {
+        throw new Error(`下载失败（${lastErr}）：${a.label}`)
+      }
+      const buf = await res.arrayBuffer()
+      if (buf.byteLength < a.minBytes) {
+        throw new Error(`下载到的文件不完整：${a.label}（${buf.byteLength} 字节）`)
+      }
+      await cache.put(
+        a.url,
+        new Response(buf, {
+          status: 200,
+          headers: { 'content-type': 'application/octet-stream' },
+        }),
+      )
+      downloaded++
+    }
+    done++
+    onProgress?.(done, targets.length)
+  }
+  return { downloaded, skipped }
+}
+
 /** 模型文件没就位就抛中文错误，避免把 HTML 误当模型缓存 */
 export async function requireAssets(assets: ModelAsset[], product: string): Promise<void> {
   const missing = await findMissingAssets(assets)

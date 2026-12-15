@@ -34,6 +34,8 @@ learnassist:
   # 开发机默认单机：本地免登录打开（线上部署用 prod，不开这项）
   local-user:
     enabled: true
+  local-models:
+    delivery: server
 
 logging:
   level:
