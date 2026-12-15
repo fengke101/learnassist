@@ -25,4 +25,17 @@ done
 curl -sL -o "$D/onnx/model_quantized.onnx" "$BASE/onnx/model_quantized.onnx"
 echo "  model_quantized.onnx  $(wc -c < "$D/onnx/model_quantized.onnx") 字节"
 
+echo "[3/3] 下载语音识别模型 Xenova/whisper-tiny（约 40MB）"
+WBASE="https://hf-mirror.com/Xenova/whisper-tiny/resolve/main"
+WD="public/models/Xenova/whisper-tiny"
+mkdir -p "$WD/onnx"
+for f in config.json tokenizer.json tokenizer_config.json generation_config.json preprocessor_config.json; do
+  curl -sL -o "$WD/$f" "$WBASE/$f"
+  echo "  $f  $(wc -c < "$WD/$f") 字节"
+done
+for f in encoder_model_quantized.onnx decoder_model_merged_quantized.onnx; do
+  curl -sL -o "$WD/onnx/$f" "$WBASE/onnx/$f"
+  echo "  onnx/$f  $(wc -c < "$WD/onnx/$f") 字节"
+done
+
 echo "完成。"
