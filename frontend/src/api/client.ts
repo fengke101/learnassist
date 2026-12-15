@@ -22,8 +22,24 @@ const client: AxiosInstance = axios.create({
 /** 与后端 sa-token.token-name 保持一致 */
 const TOKEN_KEY = 'la-token'
 
+/**
+ * 生成请求追踪 ID。
+ * 注意 crypto.randomUUID 只在安全上下文（HTTPS / localhost）存在，
+ * 直接用 http://<服务器IP>:9090 访问时它是 undefined——会导致每个 axios 请求在拦截器里抛错。
+ */
+function newRequestId(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID()
+    }
+  } catch {
+    // 落到下面的降级实现
+  }
+  return 'req-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10)
+}
+
 client.interceptors.request.use((config) => {
-  config.headers['X-Request-Id'] = crypto.randomUUID()
+  config.headers['X-Request-Id'] = newRequestId()
 
   // 登录后拿到的 token 存 localStorage，每个请求都要带上，
   // 否则后端 Sa-Token 一律当未登录处理
