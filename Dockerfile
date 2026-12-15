@@ -18,7 +18,9 @@ FROM ${NODE_IMAGE} AS web
 WORKDIR /src/frontend
 
 COPY frontend/package*.json ./
-RUN npm ci --no-audit --no-fund --registry=https://registry.npmmirror.com
+# --ignore-scripts：onnxruntime-node 的 postinstall 会去下载原生构建清单（国内网络 302 失败）；
+# 浏览器端只用 onnxruntime-web 的 wasm，不需要那个原生二进制
+RUN npm ci --no-audit --no-fund --ignore-scripts --registry=https://registry.npmmirror.com
 
 COPY frontend ./
 # 本地推理运行时来自 npm 包（二进制不进仓库）：onnxruntime wasm + tesseract 中文包
