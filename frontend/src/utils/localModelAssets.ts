@@ -1,8 +1,10 @@
+import { modelCacheMatch, modelCachePut } from './modelStore'
+
 /**
  * 浏览器端本地模型的静态资源检查。
  *
  * <p>为什么要查：dev server（以及带 SPA fallback 的反代）对不存在的静态文件会返回
- * 200 + index.html。transformers.js 会把这个 200 当成模型文件缓存进 Cache API，
+ * 200 + index.html。transformers.js 会把这个 200 当成模型文件缓存起来，
  * 之后就算补下了模型也一直报「protobuf parsing failed」，只能清浏览器数据。
  * 所以进入推理前先确认资源是真文件（非 HTML、体积达标），缺了直接给中文提示。
  */
@@ -12,7 +14,7 @@ export interface ModelAsset {
   url: string
   /** 小于这个字节数就当作缺失（挡住 0 字节占位与 HTML 页面） */
   minBytes: number
-  /** 浏览器里已缓存也算就绪：'transformers' = Cache API，'idb' = keyval-store */
+  /** 浏览器里已缓存也算就绪：'transformers' = IndexedDB 模型缓存，'idb' = tesseract 的 keyval-store */
   cache?: 'transformers' | 'idb'
   /** idb 缓存的键（tesseract.js 用 './<lang>.traineddata'） */
   cacheKey?: string
@@ -44,11 +46,10 @@ export const OCR_ASSETS: ModelAsset[] = [
   { label: 'OCR 运行时 wasm', url: '/tesseract/core/tesseract-core-relaxedsimd-lstm.wasm', minBytes: 2_000_000 },
 ]
 
-async function hasInTransformersCache(url: string): Promise<boolean> {
+/** 模型是否已在浏览器本地缓存（IndexedDB，http/https 两种访问都可用） */
+async function hasInModelCache(url: string): Promise<boolean> {
   try {
-    if (typeof caches === 'undefined') return false
-    const c = await caches.open('transformers-cache')
-    return (await c.match(url)) !== undefined
+    return (await modelCacheMatch(url)) !== undefined
   } catch {
     return false
   }
@@ -86,7 +87,7 @@ async function hasInKeyvalStore(key: string): Promise<boolean> {
 }
 
 async function isCachedInBrowser(a: ModelAsset): Promise<boolean> {
-  if (a.cache === 'transformers') return hasInTransformersCache(a.url)
+  if (a.cache === 'transformers') return hasInModelCache(a.url)
   if (a.cache === 'idb') return hasInKeyvalStore(a.cacheKey ?? a.url)
   return false
 }
@@ -113,25 +114,26 @@ export async function findMissingAssets(assets: ModelAsset[]): Promise<ModelAsse
 
 /**
  * 多用户在线部署的下载通道：从服务端透传代理（/api/local-models/proxy/**，
- * 服务端不落盘）把模型字节拉进浏览器自己的 Cache Storage（transformers-cache），
- * 之后 transformers.js 按 /models/... 的缓存键命中，不再访问网络。
+ * 服务端不落盘）把模型字节拉进浏览器自己的 IndexedDB 模型缓存（learnassist-models），
+ * 之后 transformers.js 通过 customCache 按 /models/... 的键命中，不再访问网络。
+ * 用 IndexedDB 而不是 Cache Storage：Cache API 只在 HTTPS/localhost 的安全上下文里存在，
+ * 直接用 http://<服务器IP>:9090 访问时也能缓存。
  * 只处理 /models/ 下的权重；/ort、/tesseract 运行时随前端静态资源走。
  */
 export async function downloadAssetsToBrowserCache(
   assets: ModelAsset[],
   onProgress?: (done: number, total: number) => void,
 ): Promise<{ downloaded: number; skipped: number }> {
-  if (typeof caches === 'undefined') {
-    throw new Error('当前浏览器不支持 Cache Storage，无法缓存本地模型')
+  if (typeof indexedDB === 'undefined') {
+    throw new Error('当前浏览器不支持 IndexedDB，无法缓存本地模型')
   }
   const targets = assets.filter((a) => a.url.startsWith('/models/'))
-  const cache = await caches.open('transformers-cache')
   const token = localStorage.getItem('la-token') ?? ''
   let downloaded = 0
   let skipped = 0
   let done = 0
   for (const a of targets) {
-    const hit = await cache.match(a.url)
+    const hit = await modelCacheMatch(a.url)
     if (hit) {
       skipped++
     } else {
@@ -158,13 +160,7 @@ export async function downloadAssetsToBrowserCache(
       if (buf.byteLength < a.minBytes) {
         throw new Error(`下载到的文件不完整：${a.label}（${buf.byteLength} 字节）`)
       }
-      await cache.put(
-        a.url,
-        new Response(buf, {
-          status: 200,
-          headers: { 'content-type': 'application/octet-stream' },
-        }),
-      )
+      await modelCachePut(a.url, buf)
       downloaded++
     }
     done++

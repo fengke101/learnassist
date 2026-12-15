@@ -1,8 +1,13 @@
 import { env, pipeline } from '@huggingface/transformers'
+import { transformersModelCache } from '../utils/modelStore'
 
 env.allowRemoteModels = false
 env.allowLocalModels = true
 env.localModelPath = '/models/'
+// 模型缓存走 IndexedDB（customCache）：http 访问时 Cache API 不可用，IDB 两种环境都能用
+env.useBrowserCache = false
+env.useCustomCache = true
+env.customCache = transformersModelCache
 const ortWasm = env.backends.onnx.wasm
 if (!ortWasm) {
   throw new Error('ONNX wasm 后端不可用')
