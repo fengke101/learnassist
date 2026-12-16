@@ -742,4 +742,16 @@ function barHeight(cost: number): string {
     }
   }
 }
+
+
+/* 窄屏：4 列 KPI 改 2 列；两栏（知识点掌握度 + 最近 7 天）改单列，避免右栏被裁到屏幕外 */
+@media (max-width: 767.98px) {
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 </style>

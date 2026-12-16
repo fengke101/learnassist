@@ -348,7 +348,7 @@ const optionClass = (key: string) => {
           </div>
         </section>
 
-        <section class="card">
+        <section class="card next-card" :class="{ 'next-card--dup': phase === 'idle' }">
           <div class="block__head">
             <span class="block__title">接下来</span>
             <span class="block__sub">{{ Math.max(0, total - index) }} 个</span>
@@ -844,6 +844,19 @@ const optionClass = (key: string) => {
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+/* 窄屏：两栏（主区 + 300px 侧栏）在手机上会把主区挤成一条竖线，改成单列堆叠 */
+@media (max-width: 767.98px) {
+  .cols {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  /* idle 时主卡已经是完整队列清单，右栏「接下来」是同一份列表的紧凑版，窄屏不重复展示 */
+  .next-card--dup {
+    display: none;
   }
 }
 </style>

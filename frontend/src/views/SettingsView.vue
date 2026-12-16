@@ -2175,4 +2175,24 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
     gap: 8px;
   }
 }
+
+
+/* 窄屏：厂商网格与数据条原为固定多列，宽度不够时横向溢出 */
+@media (max-width: 767.98px) {
+  .providers {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  }
+
+  .data-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+
+/* 窄屏：两栏（连接参数 + 连接测试）改单列，否则每栏只剩 ~180px 文字全折行 */
+@media (max-width: 767.98px) {
+  .cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 </style>

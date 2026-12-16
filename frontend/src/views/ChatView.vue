@@ -1055,4 +1055,33 @@ function openCitation(c: Citation) {
     }
   }
 }
+
+
+/* 窄屏：头部原来是一行固定 46px（标题 + 资料 chip + 预设 + 帮助强度滑块），手机上会横向溢出 */
+@media (max-width: 767.98px) {
+  .chat__head {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 46px;
+    padding: 8px 12px;
+    gap: 6px 8px;
+  }
+
+  .chat__title {
+    max-width: calc(100vw - 110px);
+  }
+
+  .chat__mode {
+    margin-left: 0;
+  }
+
+  .help-slider {
+    margin-left: 0;
+  }
+
+  /* 窄屏放不下这句提示，保留 标签 + 滑块 + 当前档位 即可 */
+  .help-slider__hint {
+    display: none;
+  }
+}
 </style>

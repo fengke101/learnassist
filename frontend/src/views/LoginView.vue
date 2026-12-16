@@ -534,4 +534,24 @@ function switchTab(t: Tab) {
     border-radius: 3px;
   }
 }
+
+
+/* 窄屏：两栏（品牌区 + 表单）改单列，隐藏品牌区让表单占满 */
+@media (max-width: 767.98px) {
+  .auth {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    min-height: 100vh;
+    width: 100%;
+  }
+
+  .auth__brand {
+    display: none;
+  }
+
+  .auth__panel {
+    align-items: flex-start;
+    padding: 32px 20px;
+  }
+}
 </style>
