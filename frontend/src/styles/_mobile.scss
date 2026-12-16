@@ -39,6 +39,25 @@
     font-size: 13px;
   }
 
+  .btn--icon {
+    width: var(--tap);
+    padding: 0;
+  }
+
+  /* 页头操作多（排序 / 视图 / 录音 / 拍照 / 上传）时换行，别把标题挤没。
+     flex-basis:100% + min-width:0 让它按容器宽排，否则全局的 flex:0 0 auto 会被内容撑出视口。 */
+  .page-head {
+    flex-wrap: wrap;
+  }
+
+  .page-head__actions {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    min-width: 0;
+  }
+
   .btn--sm {
     font-size: 12.5px;
   }

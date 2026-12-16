@@ -6,6 +6,8 @@ import { documentApi } from '@/api/modules/document'
 import { asrModeApi, ocrModeApi } from '@/api/modules/misc'
 import { transcribeAudio } from '@/utils/localAsr'
 import { ocrImage } from '@/utils/localOcr'
+import { canUseCamera, canUseMicrophone } from '@/utils/mediaCapture'
+import CaptureDialog from '@/components/media/CaptureDialog.vue'
 import { useAsync } from '@/composables/useAsync'
 import { useDocFilters } from '@/composables/useDocFilters'
 import { docIcon, docKind, docMeta, formatSize, statusClass, statusText } from '@/utils/doc'
@@ -108,6 +110,10 @@ const uploading = ref(false)
 const uploadPercent = ref(0)
 /** 当前阶段：本地模式下的音频/图片先在浏览器识别，再上传文本 */
 const uploadStage = ref<'asr' | 'ocr' | 'upload' | null>(null)
+/** 录音/拍照弹窗（HTTPS 安全上下文才提供 getUserMedia；能力检测放模块级常量即可） */
+const captureMode = ref<'voice' | 'camera' | null>(null)
+const canRecord = canUseMicrophone()
+const canShoot = canUseCamera()
 const AUDIO_RE = /\.(mp3|wav|m4a)$/i
 const IMAGE_RE = /\.(png|jpe?g|webp)$/i
 
@@ -120,8 +126,17 @@ async function onFilePicked(ev: Event) {
   const input = ev.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
-  if (!file) return
+  if (file) await processFile(file)
+}
 
+/** 录音/拍照弹窗采集完成：和选文件走同一条上传链路 */
+function onCaptured(file: File) {
+  captureMode.value = null
+  void processFile(file)
+}
+
+/** 所有来源（选文件 / 录音 / 拍照）共用的上传流程：本地转写或 OCR 后上传 */
+async function processFile(file: File) {
   uploading.value = true
   uploadPercent.value = 0
   uploadStage.value = null
@@ -284,6 +299,12 @@ function resetAll() {
 
 <template>
   <div>
+    <CaptureDialog
+      v-if="captureMode"
+      :mode="captureMode"
+      @close="captureMode = null"
+      @captured="onCaptured"
+    />
     <div class="page-head">
       <div>
         <h1 class="page-head__title">文档库</h1>
@@ -308,6 +329,27 @@ function resetAll() {
             <AppIcon name="docs" :size="13" />
           </button>
         </div>
+
+        <button
+          v-if="canRecord"
+          class="btn btn--icon"
+          :disabled="uploading"
+          title="录音并上传"
+          aria-label="录音并上传"
+          @click="captureMode = 'voice'"
+        >
+          <AppIcon name="microphone" :size="15" />
+        </button>
+        <button
+          v-if="canShoot"
+          class="btn btn--icon"
+          :disabled="uploading"
+          title="拍照上传"
+          aria-label="拍照上传"
+          @click="captureMode = 'camera'"
+        >
+          <AppIcon name="image" :size="15" />
+        </button>
 
         <button class="btn btn--primary" :disabled="uploading" @click="triggerUpload">
           <AppIcon name="upload" :size="14" />

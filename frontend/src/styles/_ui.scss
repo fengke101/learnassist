@@ -49,6 +49,13 @@
       background: var(--hover-bg);
     }
   }
+
+  /* 只有图标的小按钮（录音、拍照等）：和 .btn 同高，宽度收窄 */
+  &--icon {
+    flex: 0 0 auto;
+    width: 30px;
+    padding: 0;
+  }
 }
 
 .badge {

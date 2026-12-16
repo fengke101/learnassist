@@ -82,6 +82,20 @@ SPRING_PROFILES_ACTIVE=prod docker compose up -d --build
 - 演示资料源文件在 `backend/src/main/resources/demo/`，由 `scripts/make-demo-assets.py` 生成；
 - **生产环境不要开启**，`root` 是固定弱密码账号。
 
+## HTTPS、PWA 与浏览器采集
+
+线上 HTTPS 入口：`https://111.228.17.185:8443`（Let's Encrypt IP 证书，8443 经 nginx 反代到 9090）。
+HTTPS 安全上下文才提供 `getUserMedia` / Service Worker / Cache API，以下能力只在 HTTPS（或 localhost）可用：
+
+- **PWA**：`frontend/public/manifest.json` + `icons/*`（`scripts/make-pwa-icons.py` 生成）+ `public/sw.js`。
+  Service Worker 导航请求 network-first（离线回退应用壳），带哈希的 `/assets/`、`/icons/` cache-first；
+  不拦截 `/api`、`/models`、`/ort`、`/tesseract`、`/hf`。`main.ts` 在生产构建且 `window.isSecureContext` 时注册。
+- **录音上传**（文档库页头🎤）：`MediaRecorder` 采集 → 16k 单声道 PCM → WAV（后端支持 mp3/wav/m4a），
+  之后复用上传与本地 Whisper 预转写链路，时间锚点照常落库。
+- **拍照上传**（文档库页头🖼）：`getUserMedia(video)` 取一帧 → JPEG，之后复用图片 OCR 与上传链路。
+  只有浏览器支持且为安全上下文时才显示这两个按钮。
+- **移动端**：窄屏下页头操作换行（`.page-head__actions { flex: 1 1 100% }`），图标按钮 44px 热区（`--tap`）。
+
 ## 本地开发
 
 ```bash
