@@ -62,6 +62,25 @@ SPRING_PROFILES_ACTIVE=prod docker compose up -d --build
   经后端透传代理 `/api/local-models/proxy/**`（只转发、不保存）拉取，写进各浏览器自己的 Cache Storage。
   （`learnassist.local-models.delivery`：`client` 多用户在线 / `server` 单机，dev 与 single profile 为 server。）
 
+## 演示账号与演示数据（种子）
+
+带上 `LEARNASSIST_DEMO_SEED_ENABLED=true` 启动时，后端会**幂等地**保证一套演示数据存在
+（`learnassist.demo-seed.enabled`；`dev` profile 默认开启，Docker 部署在 `.env` 里打开）：
+
+- 账号：`root` / `123456`
+- 三份演示资料（真实走解析链路并写本地向量）：
+  操作系统 · 进程与线程（PDF，4 页）、计算机网络 · TCP 与拥塞控制（DOCX）、高等数学 · 极限与连续（Markdown）
+- 三个演示会话：分级回答 **L1 / L2 / L3** 与证据引用（`p.1`~`p.3`）
+- 三条复习项（含题目与选项）+ 一次历史作答（3 题答对 2）
+- 最近 7 天的 `help_event` 历史（理解度曲线有数据）、两条待办
+
+注意：
+
+- 重复启动不会重复灌入（按账号 / 文档标题 / 对话标题 / 复习项 / 历史样本分别判重）；
+- `root` 已存在时不会改动其密码，避免覆盖演示期间手动改过的密码；
+- 演示资料源文件在 `backend/src/main/resources/demo/`，由 `scripts/make-demo-assets.py` 生成；
+- **生产环境不要开启**，`root` 是固定弱密码账号。
+
 ## 本地开发
 
 ```bash

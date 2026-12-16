@@ -51,6 +51,7 @@ services:
       DB_PASSWORD: test123
       LEARNASSIST_STORAGE_ROOT: /app/data/uploads
       LEARNASSIST_LOCAL_MODELS_DIR: /app/data/models
+      LEARNASSIST_DEMO_SEED_ENABLED: ${LEARNASSIST_DEMO_SEED_ENABLED:-false}
     volumes:
       - la-appdata:/app/data
 

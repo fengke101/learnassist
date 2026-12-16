@@ -36,6 +36,9 @@ learnassist:
     enabled: true
   local-models:
     delivery: server
+  # 开发环境默认灌演示种子（账号 root / 123456）
+  demo-seed:
+    enabled: true
 
 logging:
   level:

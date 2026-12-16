@@ -41,6 +41,10 @@ learnassist:
     # server = 模型下到服务端 data/models，由 /models/** 提供（单机部署）
     # client = 各浏览器自己下载进 Cache Storage（多用户在线），服务端不落盘
     delivery: client
+  demo-seed:
+    # 启动时确保演示账号 root / 123456 与演示数据存在（文档、对话、复习、曲线）
+    # 幂等：已存在就跳过；默认关闭，用 LEARNASSIST_DEMO_SEED_ENABLED=true 或在 dev profile 打开
+    enabled: false
 
 springdoc:
   swagger-ui:
