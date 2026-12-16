@@ -20,6 +20,25 @@ app.config.errorHandler = (err, _instance, info) => {
 }
 
 /**
+ * PWA：Service Worker 只在 HTTPS（或 localhost）的生产构建下注册。
+ * http 访问时浏览器本来就不提供 SW，这里静默跳过（不影响页面功能）。
+ */
+function registerServiceWorker() {
+  if (!import.meta.env.PROD) return
+  // Service Worker 只在安全上下文可用：线上 https，以及 localhost（本地 vite preview 验证）
+  if (!window.isSecureContext) return
+  if (!('serviceWorker' in navigator)) return
+  // 不能无条件等 load：bootstrap 里有 await 与动态路由，等挂载时 load 可能已经触发过了
+  const start = () => {
+    navigator.serviceWorker.register('/sw.js').catch((e) => {
+      console.warn('[pwa] Service Worker 注册失败：', e)
+    })
+  }
+  if (document.readyState === 'complete') start()
+  else window.addEventListener('load', start, { once: true })
+}
+
+/**
  * 单机版免登录：挂载前先拿本地账号的 token。
  * 后端没开本地免登录（多用户在线部署）时静默失败，照常走登录页。
  */
@@ -33,6 +52,7 @@ async function bootstrap() {
   // 否则单机版会被登录守卫在拿到 token 前踢到 /login
   app.use(router)
   app.mount('#app')
+  registerServiceWorker()
 }
 
 void bootstrap()
