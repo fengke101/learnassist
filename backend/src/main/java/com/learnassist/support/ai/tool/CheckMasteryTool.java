@@ -28,6 +28,11 @@ public class CheckMasteryTool implements AgentTool {
     private final ReviewItemMapper reviewItemMapper;
 
     @Override
+    public String label() {
+        return "核对复习记录";
+    }
+
+    @Override
     public ToolSpec spec() {
         return ToolSpec.ofStringArg(
                 "check_mastery",

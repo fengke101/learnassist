@@ -35,6 +35,16 @@ public class ToolRegistry {
         return tools.values().stream().map(AgentTool::spec).toList();
     }
 
+    public boolean has(String name) {
+        return name != null && tools.containsKey(name);
+    }
+
+    /** 工具的中文标签；未知工具退回工具名 */
+    public String labelOf(String name) {
+        AgentTool tool = name == null ? null : tools.get(name);
+        return tool == null ? String.valueOf(name) : tool.label();
+    }
+
     /**
      * 执行一次工具调用。
      *

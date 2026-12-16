@@ -65,6 +65,7 @@ export const conversationApi = {
     onDelta: (text: string) => void,
     onTool?: (name: string) => void,
     queryVector?: number[],
+    onAiEvent?: (ev: unknown) => void,
   ): Promise<ChatMessage> {
     if (DATA_SOURCE !== 'api') {
       const msg = await conversationApi.send(conversationId, content, helpLevel, presetId)
@@ -87,6 +88,7 @@ export const conversationApi = {
           streamError = m
         },
         onTool,
+        onAiEvent,
       },
     )
 

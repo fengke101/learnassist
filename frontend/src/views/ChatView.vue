@@ -12,7 +12,9 @@ import { useAsync } from '@/composables/useAsync'
 import { useLayoutStore } from '@/stores/layout'
 import { anchorToQuery, formatUsage, helpLevelText } from '@/utils/doc'
 import { errorText, toast } from '@/utils/feedback'
-import type { ChatMessage, Citation, Conversation, HelpLevel } from '@/types/models'
+import MarkdownIt from 'markdown-it'
+import { artifactApi } from '@/api/modules/artifact'
+import type { AiArtifact, AiToolAction, ChatMessage, Citation, Conversation, HelpLevel } from '@/types/models'
 
 const route = useRoute()
 const router = useRouter()
@@ -179,14 +181,75 @@ function setStreamMode(on: boolean) {
  * 与其干等，不如把"它在干什么"显示出来——这也是智能体相比管线的可见价值。
  */
 const toolStatus = ref('')
+/** 预生成/生成阶段提示（例如「正在优化你的提问…」） */
+const phaseLine = ref('')
+/** 流式过程中已经完成的工具操作；落库后的完整足迹在 m.toolTrace */
+const liveActions = ref<AiToolAction[]>([])
 const TOOL_LABELS: Record<string, string> = {
   search_more: '正在翻查资料…',
   check_mastery: '正在核对你的复习记录…',
   lookup_history: '正在回看你之前问过的问题…',
+  list_documents: '正在查看你的资料清单…',
+  list_todos: '正在查看你的待办…',
+  get_weak_points: '正在查看你的薄弱知识点…',
+  create_todos: '正在建立学习任务…',
+  create_quiz: '正在出题并加入复习…',
+  save_file: '正在生成学习文件…',
+  summarize_document: '正在提炼文档总结…',
 }
 
 function onToolCall(name: string) {
   toolStatus.value = TOOL_LABELS[name] ?? '正在查证…'
+  phaseLine.value = ''
+}
+
+/** 后端 SSE 的 ai 事件：阶段提示 / 回答计划 / 工具执行完成 */
+function onAiEvent(raw: unknown) {
+  if (!raw || typeof raw !== 'object') return
+  const ev = raw as { type?: string; label?: string; name?: string; summary?: string }
+  if (ev.type === 'phase') {
+    phaseLine.value = ev.label ?? ''
+    toolStatus.value = ''
+    liveActions.value = []
+  } else if (ev.type === 'plan') {
+    phaseLine.value = '计划已生成，开始回答…'
+  } else if (ev.type === 'action') {
+    liveActions.value.push({ name: ev.name ?? '', label: ev.label, summary: ev.summary })
+  }
+}
+
+/* ---------------- AI 产物（查看 / 下载） ---------------- */
+const mdRenderer = new MarkdownIt({ html: false, linkify: true, breaks: false })
+const artifactModal = ref<{ title: string; html: string } | null>(null)
+const artifactLoading = ref<number | null>(null)
+const KIND_LABEL: Record<string, string> = { file: '文件', summary: '总结', quiz: '练习卷' }
+
+async function openArtifact(a: AiArtifact) {
+  if (artifactLoading.value === a.id) return
+  artifactLoading.value = a.id
+  try {
+    const full = await artifactApi.detail(a.id)
+    artifactModal.value = {
+      title: full.title + '.' + full.format,
+      html: mdRenderer.render(full.content ?? ''),
+    }
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    artifactLoading.value = null
+  }
+}
+
+async function downloadArtifact(a: AiArtifact) {
+  try {
+    await artifactApi.download(a.id, a.title + '.' + a.format)
+  } catch (e) {
+    toast.error(errorText(e))
+  }
+}
+
+function goReview() {
+  void router.push('/review')
 }
 
 /* ---------------- 附件与提示 ---------------- */
@@ -301,6 +364,9 @@ async function onSend() {
     toast.error(errorText(e))
   } finally {
     sending.value = false
+    phaseLine.value = ''
+    toolStatus.value = ''
+    liveActions.value = []
   }
 }
 
@@ -325,6 +391,9 @@ async function computeQueryVector(text: string): Promise<number[] | undefined> {
 }
 
 async function sendWithStream(cid: number, content: string) {
+  phaseLine.value = ''
+  toolStatus.value = ''
+  liveActions.value = []
   localMessages.value.push({
     id: -Date.now(),
     role: 'ASSISTANT',
@@ -352,8 +421,11 @@ async function sendWithStream(cid: number, content: string) {
       },
       onToolCall,
       queryVector,
+      onAiEvent,
     )
     toolStatus.value = ''
+    phaseLine.value = ''
+    liveActions.value = []
     localMessages.value.splice(idx, 1, reply)
   } catch (e) {
     // 已经吐了一半就留着并标注中断，比整条消失更诚实
@@ -471,10 +543,25 @@ function openCitation(c: Citation) {
               <span v-if="m.helpReason" class="msg__reason">{{ m.helpReason }}</span>
             </div>
 
+            <details v-if="m.optimizedPrompt" class="msg__opt">
+              <summary>已优化提问</summary>
+              <div class="msg__opt-body">{{ m.optimizedPrompt }}</div>
+            </details>
+
+            <div v-if="m.plan && m.plan.steps && m.plan.steps.length" class="msg__plan">
+              <div class="msg__plan-head">
+                回答计划
+                <span v-if="m.plan.goal" class="msg__plan-goal">{{ m.plan.goal }}</span>
+              </div>
+              <ol class="msg__plan-steps">
+                <li v-for="(s, si) in m.plan.steps" :key="si">
+                  {{ s.title }}<span v-if="s.detail" class="msg__plan-detail">：{{ s.detail }}</span>
+                </li>
+              </ol>
+            </div>
+
             <div v-if="m.content" class="msg__bubble">{{ m.content }}</div>
             <div v-else class="msg__bubble msg__bubble--typing"><i /><i /><i /></div>
-
-            <div v-if="toolStatus" class="msg__tool">{{ toolStatus }}</div>
 
             <div v-if="m.citations.length" class="msg__chips">
               <button
@@ -486,6 +573,31 @@ function openCitation(c: Citation) {
                 <AppIcon name="docs" :size="11" />
                 {{ c.docTitle }} <em>{{ c.anchor }}</em>
               </button>
+            </div>
+
+            <div v-if="m.toolTrace && m.toolTrace.length" class="msg__acts">
+              <div v-for="(a, ai) in m.toolTrace" :key="ai" class="act">
+                <span class="act__tick">✓</span>
+                <span class="act__label">{{ a.label || a.name }}</span>
+                <span v-if="a.summary" class="act__sum">{{ a.summary }}</span>
+              </div>
+            </div>
+
+            <div v-if="m.artifacts && m.artifacts.length" class="msg__files">
+              <div v-for="a in m.artifacts" :key="a.id" class="filecard">
+                <AppIcon name="docs" :size="13" />
+                <span class="filecard__name">{{ a.title }}.{{ a.format }}</span>
+                <span class="filecard__kind">{{ KIND_LABEL[a.kind] ?? a.kind }}</span>
+                <button
+                  class="btn btn--sm btn--ghost"
+                  :disabled="artifactLoading === a.id"
+                  @click="openArtifact(a)"
+                >
+                  {{ artifactLoading === a.id ? '打开中…' : '查看' }}
+                </button>
+                <button class="btn btn--sm btn--ghost" @click="downloadArtifact(a)">下载</button>
+                <button v-if="a.kind === 'quiz'" class="btn btn--sm btn--ghost" @click="goReview">去复习</button>
+              </div>
             </div>
 
             <div v-if="m.tokenIn != null" class="msg__meta">{{ formatUsage(m) }}</div>
@@ -506,6 +618,12 @@ function openCitation(c: Citation) {
             <div class="msg__bubble msg__bubble--typing"><i /><i /><i /></div>
           </div>
         </template>
+
+        <div v-if="sending" class="live">
+          <span class="live__dot" />
+          <span class="live__text">{{ phaseLine || toolStatus || '正在思考…' }}</span>
+          <span v-for="(a, i) in liveActions" :key="i" class="live__act">✓ {{ a.label || a.name }}</span>
+        </div>
       </div>
     </div>
 
@@ -551,6 +669,16 @@ function openCitation(c: Citation) {
             </button>
           </div>
         </div>
+      </div>
+    </div>
+
+    <div v-if="artifactModal" class="amodal" @click.self="artifactModal = null">
+      <div class="amodal__box">
+        <div class="amodal__head">
+          <span class="amodal__title">{{ artifactModal.title }}</span>
+          <button class="btn btn--sm btn--ghost" @click="artifactModal = null">关闭</button>
+        </div>
+        <div class="amodal__body" v-html="artifactModal.html" />
       </div>
     </div>
   </div>
@@ -1083,5 +1211,248 @@ function openCitation(c: Citation) {
   .help-slider__hint {
     display: none;
   }
+}
+
+/* ---------- AI 过程：优化提问 / 回答计划 / 操作足迹 / 产物卡片 / 实时阶段 ---------- */
+.msg__opt {
+  align-self: flex-start;
+  max-width: 100%;
+  margin: 4px 0 2px;
+  font-size: 11px;
+  color: var(--muted);
+
+  summary {
+    cursor: pointer;
+    user-select: none;
+    width: fit-content;
+  }
+
+  &-body {
+    margin-top: 4px;
+    padding: 5px 8px;
+    border-radius: var(--r-sm);
+    background: var(--sunken);
+    color: var(--text-2);
+    line-height: 1.5;
+    white-space: pre-wrap;
+  }
+}
+
+.msg__plan {
+  align-self: flex-start;
+  max-width: 100%;
+  margin: 2px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--primary);
+  border-radius: var(--r-sm);
+  background: var(--card);
+  font-size: 11.5px;
+  color: var(--text-2);
+
+  &-head {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+    font-weight: 650;
+    color: var(--text);
+    margin-bottom: 3px;
+    min-width: 0;
+  }
+
+  &-goal {
+    font-weight: 500;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &-steps {
+    margin: 0;
+    padding-left: 18px;
+    line-height: 1.6;
+  }
+
+  &-detail {
+    color: var(--muted);
+  }
+}
+
+.msg__acts {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 2px;
+}
+
+.act {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-2);
+  min-width: 0;
+
+  &__tick {
+    color: var(--green);
+    font-weight: 700;
+  }
+
+  &__label {
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+  }
+
+  &__sum {
+    color: var(--muted);
+    min-width: 0;
+    word-break: break-word;
+  }
+}
+
+.msg__files {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.filecard {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--card);
+  font-size: 11.5px;
+  color: var(--text);
+  max-width: 100%;
+
+  &__name {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 260px;
+  }
+
+  &__kind {
+    font-size: 10px;
+    color: var(--primary);
+    background: var(--primary-soft);
+    border: 1px solid var(--primary-soft2);
+    border-radius: 4px;
+    padding: 0 5px;
+    line-height: 17px;
+  }
+}
+
+.live {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 2px 2px 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+
+  &__dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--primary);
+    animation: live-pulse 1.1s ease-in-out infinite;
+  }
+
+  &__text {
+    color: var(--text-2);
+  }
+
+  &__act {
+    color: var(--green);
+    font-size: 11px;
+  }
+}
+
+@keyframes live-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+
+/* 产物预览模态框（markdown-it html:false，不会执行原始 HTML） */
+.amodal {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(30, 26, 22, 0.42);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+
+  &__box {
+    width: min(760px, 100%);
+    max-height: min(78vh, 720px);
+    display: flex;
+    flex-direction: column;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    box-shadow: var(--sh-2);
+    overflow: hidden;
+  }
+
+  &__head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+    background: var(--head-bg);
+  }
+
+  &__title {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px 20px;
+    font-size: 13px;
+    color: var(--text);
+    line-height: 1.7;
+
+    :deep(h1), :deep(h2), :deep(h3) { margin: 0.7em 0 0.4em; font-weight: 700; line-height: 1.4; }
+    :deep(h1) { font-size: 1.35em; }
+    :deep(h2) { font-size: 1.2em; }
+    :deep(h3) { font-size: 1.05em; }
+    :deep(p) { margin: 0.5em 0; }
+    :deep(ul), :deep(ol) { margin: 0.4em 0; padding-left: 1.4em; }
+    :deep(code) { padding: 1px 4px; border-radius: 4px; background: var(--sunken); font-size: 0.92em; }
+    :deep(pre) { padding: 10px 12px; border-radius: var(--r-sm); background: var(--sunken); overflow-x: auto; }
+    :deep(pre code) { padding: 0; background: transparent; }
+    :deep(blockquote) { margin: 0.5em 0; padding: 2px 10px; border-left: 3px solid var(--line-2); color: var(--text-2); }
+    :deep(table) { border-collapse: collapse; width: 100%; margin: 0.6em 0; }
+    :deep(th), :deep(td) { border: 1px solid var(--line); padding: 4px 7px; text-align: left; }
+  }
+}
+
+@media (max-width: 767.98px) {
+  .filecard__name { max-width: 150px; }
+  .amodal { padding: 10px; }
+  .amodal__box { max-height: 86vh; }
 }
 </style>

@@ -46,6 +46,18 @@ public interface ChatService {
                              Long presetId, Long userId, float[] queryVector,
                              Consumer<String> onDelta, Consumer<String> onTool);
 
+    /**
+     * 流式发消息（带 AI 事件）。
+     *
+     * @param onAiEvent 预生成/计划/操作事件的 JSON 字符串回调（SSE 的 ai 事件）：
+     *                  phase（阶段）/ plan（回答计划）/ action（工具执行完成）。
+     *                  可以为 null。
+     */
+    ChatMessageVO sendStream(Long conversationId, String content, String helpLevel,
+                             Long presetId, Long userId, float[] queryVector,
+                             Consumer<String> onDelta, Consumer<String> onTool,
+                             Consumer<String> onAiEvent);
+
     /** 把一份文档挂到这个会话上，之后的检索会优先用它 */
     void attachDocument(Long conversationId, Long documentId, Long userId);
 

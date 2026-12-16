@@ -71,7 +71,8 @@ public class ChatController {
     @Operation(summary = "发送消息（流式）")
     @PostMapping(value = "/{id}/messages/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter sendStream(@PathVariable Long id, @Valid @RequestBody SendMessageDTO dto) {
-        SseEmitter emitter = new SseEmitter(180_000L);
+        // 预生成（提示词优化 + 计划）+ 工具循环会比原来多几次模型调用，给足 5 分钟
+        SseEmitter emitter = new SseEmitter(300_000L);
 
         // 必须在主线程取 userId：Sa-Token 的登录态存在 ThreadLocal 里，
         // 下面的 worker 是新线程，在那里调 StpUtil 会拿不到登录态
@@ -83,7 +84,8 @@ public class ChatController {
                 ChatMessageVO vo = chatService.sendStream(id, dto.getContent(), dto.getHelpLevel(),
                         dto.getPresetId(), userId, toFloats(dto.getQueryVector()),
                         delta -> push(emitter, "delta", delta),
-                        tool -> push(emitter, "tool", tool));
+                        tool -> push(emitter, "tool", tool),
+                        ev -> push(emitter, "ai", ev));
                 emitter.send(SseEmitter.event().name("done").data(vo));
                 emitter.complete();
             } catch (Exception e) {

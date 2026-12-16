@@ -1,19 +1,22 @@
 package com.learnassist.support.ai.prompt;
 
 import com.learnassist.support.ai.PipelineContext;
+import com.learnassist.support.ai.preflight.Plan;
 import com.learnassist.support.ai.retrieve.RetrievalHit;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
 
 /**
- * 提示词组装。四段按顺序拼接：
+ * 提示词组装。按顺序拼接：
  *
  * <pre>
  *   ① 保护段      GuardrailPrompt，硬编码，任何预设都改不了
  *   ② 预设提示词  用户在预设里写的角色与风格
  *   ③ 帮助强度指令 运行时按干预判定拼接，L1/L2/L3 三套措辞
- *   ④ 检索资料    运行时的证据，带 [编号] 供模型引用
+ *   ④ 回答计划    预生成阶段排好的步骤（跳过预生成时没有这一段）
+ *   ⑤ 操作能力    告诉模型可调用哪些工具、调用后怎么向学生交代
+ *   ⑥ 检索资料    运行时的证据，带 [编号] 供模型引用
  * </pre>
  *
  * <p>顺序不能变：保护段必须在最前，模型的注意力会优先服从靠前的强约束；
@@ -42,6 +45,18 @@ public class PromptAssembler {
             语气要平和，不能像质问。总共不超过 80 字。
             """;
 
+    private static final String TOOL_GUIDE = """
+            【可用的操作能力】
+            除了回答问题，你还可以调用工具完成操作（以本次请求给出的工具清单为准）：
+            - 翻查资料、查复习记录、回看历史提问、查看学生资料清单、查看薄弱点、查看待办；
+            - 提炼某份文档为总结文件（summarize_document）；
+            - 生成并保存学习文件（save_file：笔记、提纲、对比表、思维导图等 Markdown/TXT）；
+            - 出单选题并加入复习队列（create_quiz）；
+            - 建立学习任务清单（create_todos）。
+            当学生的请求需要这些操作时，先调用对应工具再回答，不要只说「你可以自己去做」。
+            工具调用结果学生能看到；最终回答里用一两句话说明做了什么（文件名、题目数量、待办条数）。
+            """;
+
     public AssembledPrompt assemble(PipelineContext ctx) {
         StringBuilder sys = new StringBuilder();
 
@@ -62,7 +77,31 @@ public class PromptAssembler {
             default -> L2;
         });
 
-        // ④ 检索资料
+        // ④ 回答计划（预生成阶段产出；没有就不拼）
+        Plan plan = ctx.getPlan();
+        if (plan != null && plan.steps() != null && !plan.steps().isEmpty()) {
+            sys.append("\n【回答计划】（生成前拟定，请按此执行）\n");
+            if (plan.goal() != null && !plan.goal().isBlank()) {
+                sys.append("目标：").append(plan.goal()).append('\n');
+            }
+            int i = 1;
+            for (Plan.Step step : plan.steps()) {
+                sys.append(i++).append(". ").append(step.title());
+                if (step.detail() != null && !step.detail().isBlank()) {
+                    sys.append("：").append(step.detail());
+                }
+                if (step.tools() != null && !step.tools().isEmpty()) {
+                    sys.append("（计划使用的工具：").append(String.join("、", step.tools())).append("）");
+                }
+                sys.append('\n');
+            }
+            sys.append("如计划与实际不符，可按实际情况调整。\n");
+        }
+
+        // ⑤ 操作能力说明
+        sys.append("\n").append(TOOL_GUIDE);
+
+        // ⑥ 检索资料
         List<RetrievalHit> hits = ctx.getHits();
         if (hits != null && !hits.isEmpty()) {
             sys.append("\n【参考资料】（来自学生自己的课件，引用时用 [编号]）\n");

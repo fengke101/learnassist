@@ -1,8 +1,10 @@
 package com.learnassist.support.ai;
 
 import com.learnassist.support.ai.intent.Intent;
+import com.learnassist.support.ai.preflight.Plan;
 import com.learnassist.support.ai.prompt.AssembledPrompt;
 import com.learnassist.support.ai.retrieve.RetrievalHit;
+import com.learnassist.support.ai.tool.ToolAction;
 import com.learnassist.support.llm.ResolvedEndpoint;
 import lombok.Data;
 
@@ -23,8 +25,26 @@ public class PipelineContext {
     /** 所属会话 */
     private Long conversationId;
 
-    /** 用户这次说的话 */
+    /** 当前生效的提问（预生成开启时是优化后的版本） */
     private String question;
+
+    /** 学生这次说的原话（提示词优化前） */
+    private String rawQuestion;
+
+    /** 提示词优化后的提问；为空表示没有优化（失败或跳过预生成） */
+    private String optimizedQuestion;
+
+    /** 生成前的回答计划 */
+    private Plan plan;
+
+    /** 讨提示等场景跳过预生成（提示词优化 + 计划） */
+    private boolean skipPreflight;
+
+    /** 本轮工具调用足迹（给前端展示与消息回放） */
+    private List<ToolAction> toolTrace = new ArrayList<>();
+
+    /** 本轮生成的产物（ai_artifact）id，助手消息落库后回填 message_id */
+    private List<Long> artifactIds = new ArrayList<>();
 
     /** 浏览器端本地语义模型（MiniLM 384 维）算好的查询向量，embedding-mode=semantic 时使用 */
     private float[] queryVector;
@@ -76,6 +96,17 @@ public class PipelineContext {
     private int promptTokens;
 
     private int completionTokens;
+
+    /** 记录一次工具调用；产物 id 一并收进 artifactIds */
+    public void addToolAction(ToolAction action) {
+        if (action == null) {
+            return;
+        }
+        toolTrace.add(action);
+        if (action.artifactIds() != null) {
+            artifactIds.addAll(action.artifactIds());
+        }
+    }
 
     @Data
     public static class HistoryTurn {

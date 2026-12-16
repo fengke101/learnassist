@@ -13,6 +13,11 @@ public interface AgentTool {
     /** 声明，会被放进请求的 tools 字段 */
     ToolSpec spec();
 
+    /** 给用户看的中文标签（工具足迹里用；默认用工具名） */
+    default String label() {
+        return spec().name();
+    }
+
     /**
      * 执行。
      *

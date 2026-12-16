@@ -24,9 +24,13 @@ import com.learnassist.model.entity.LlmPresetItem;
 import com.learnassist.model.entity.LlmProvider;
 import com.learnassist.model.entity.Message;
 import com.learnassist.model.entity.MessageCitation;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.learnassist.model.vo.ArtifactVO;
 import com.learnassist.model.vo.ChatMessageVO;
 import com.learnassist.model.vo.CitationVO;
 import com.learnassist.model.vo.ConversationVO;
+import com.learnassist.service.ArtifactService;
 import com.learnassist.service.ChatService;
 import com.learnassist.support.ai.AiPipeline;
 import com.learnassist.support.ai.PipelineContext;
@@ -56,6 +60,7 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
 
     private static final int HISTORY_WINDOW = 10;
     private static final int TITLE_MAX = 20;
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final MessageMapper messageMapper;
     private final MessageCitationMapper citationMapper;
@@ -69,6 +74,7 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
     private final com.learnassist.mapper.LlmPresetItemMapper presetItemMapper;
     private final EndpointResolver endpointResolver;
     private final AiPipeline pipeline;
+    private final ArtifactService artifactService;
 
     /* ==================== 会话 ==================== */
 
@@ -131,9 +137,12 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
 
         var byMessage = citations.stream().collect(java.util.stream.Collectors.groupingBy(
                 MessageCitation::getMessageId));
+        var artifactsByMessage = artifactService.listByMessages(
+                messages.stream().map(Message::getId).toList());
 
         return messages.stream().map(m -> {
             ChatMessageVO vo = toVO(m);
+            vo.setArtifacts(artifactsByMessage.getOrDefault(m.getId(), List.of()));
             var list = byMessage.getOrDefault(m.getId(), List.of());
             vo.setCitations(list.stream().map(c -> {
                 CitationVO cv = new CitationVO();
@@ -177,7 +186,18 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
     public ChatMessageVO sendStream(Long conversationId, String content, String helpLevel,
                                     Long presetId, Long userId, float[] queryVector,
                                     Consumer<String> onDelta, Consumer<String> onTool) {
-        return doSend(conversationId, content, helpLevel, presetId, userId, onDelta, onTool, true, queryVector);
+        return doSend(conversationId, content, helpLevel, presetId, userId, onDelta, onTool,
+                null, true, queryVector, false);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ChatMessageVO sendStream(Long conversationId, String content, String helpLevel,
+                                    Long presetId, Long userId, float[] queryVector,
+                                    Consumer<String> onDelta, Consumer<String> onTool,
+                                    Consumer<String> onAiEvent) {
+        return doSend(conversationId, content, helpLevel, presetId, userId, onDelta, onTool,
+                onAiEvent, true, queryVector, false);
     }
 
     @Override
@@ -219,31 +239,35 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
         String wrapped = "针对我上一个问题，只给一个思路方向或关键检查点，不要给出完整答案。\n"
                 + "我上一个问题是：" + question;
 
-        // 不落用户消息，强度固定 L2——讨提示的语义就是"别再给答案了"
-        return doSend(conversationId, wrapped, "L2", null, userId, null, null, false);
+        // 不落用户消息，强度固定 L2——讨提示的语义就是"别再给答案了"；
+        // 跳过预生成：包装过的指令不该被提示词优化再改写一次
+        return doSend(conversationId, wrapped, "L2", null, userId, null, null, null, false, null, true);
     }
 
     private ChatMessageVO doSend(Long conversationId, String content, String helpLevel,
                                  Long presetId, Long userId, Consumer<String> onDelta,
                                  Consumer<String> onTool) {
-        return doSend(conversationId, content, helpLevel, presetId, userId, onDelta, onTool, true);
+        return doSend(conversationId, content, helpLevel, presetId, userId, onDelta, onTool,
+                null, true, null, false);
     }
 
     /**
      * @param persistUserMessage 是否把 content 落成一条 USER 消息。
      *                           「讨提示」场景传 false——那条包装过的请求不该出现在对话记录里。
+     * @param skipPreflight      true = 跳过预生成（提示词优化 + 回答计划）
      */
     private ChatMessageVO doSend(Long conversationId, String content, String helpLevel,
                                  Long presetId, Long userId, Consumer<String> onDelta,
                                  Consumer<String> onTool, boolean persistUserMessage) {
         return doSend(conversationId, content, helpLevel, presetId, userId, onDelta, onTool,
-                persistUserMessage, null);
+                null, persistUserMessage, null, false);
     }
 
     private ChatMessageVO doSend(Long conversationId, String content, String helpLevel,
                                  Long presetId, Long userId, Consumer<String> onDelta,
-                                 Consumer<String> onTool, boolean persistUserMessage,
-                                 float[] queryVector) {
+                                 Consumer<String> onTool, Consumer<String> onAiEvent,
+                                 boolean persistUserMessage, float[] queryVector,
+                                 boolean skipPreflight) {
         Conversation conv = getOwned(conversationId, userId);
 
         // ① 先落用户消息，即使后续调用失败，提问也不会丢
@@ -265,12 +289,13 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
         // 用户手选的强度先落进上下文，再由 AiPipeline 决定它和规则链谁优先
         ctx.setUserHelpLevel(helpLevel);
         ctx.setQueryVector(queryVector);
+        ctx.setSkipPreflight(skipPreflight);
         applyPreset(ctx, presetId, userId);
 
-        // ③ 跑管线
+        // ③ 跑管线（预生成：提示词优化 → 检索 → 回答计划 → 生成）
         PipelineResult result;
         try {
-            result = pipeline.run(ctx, onDelta, onTool);
+            result = pipeline.run(ctx, onDelta, onTool, onAiEvent);
         } catch (BizException e) {
             throw e;
         } catch (RuntimeException e) {
@@ -292,7 +317,21 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
         aiMsg.setLatencyMs(result.latencyMs());
         aiMsg.setTraceId(UUID.randomUUID().toString());
         aiMsg.setCreatedAt(OffsetDateTime.now());
+        aiMsg.setOptimizedPrompt(result.optimizedPrompt());
+        if (result.plan() != null) {
+            aiMsg.setPlanJson(MAPPER.convertValue(result.plan(),
+                    new TypeReference<Map<String, Object>>() { }));
+        }
+        if (result.toolTrace() != null && !result.toolTrace().isEmpty()) {
+            aiMsg.setToolTrace(MAPPER.convertValue(result.toolTrace(),
+                    new TypeReference<List<Map<String, Object>>>() { }));
+        }
         messageMapper.insert(aiMsg);
+
+        // 本轮工具生成的产物挂到这条消息上（工具先落库时还不知道 message_id）
+        if (result.artifactIds() != null && !result.artifactIds().isEmpty()) {
+            artifactService.attachToMessage(result.artifactIds(), aiMsg.getId());
+        }
 
         // ⑤ 引用
         int seq = 0;
@@ -328,6 +367,7 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
         updateById(patch);
 
         ChatMessageVO vo = toVO(aiMsg);
+        vo.setArtifacts(artifactService.listByMessage(aiMsg.getId()));
         vo.setCitations(result.citations().stream().map(c -> {
             CitationVO cv = new CitationVO();
             cv.setChunkId(c.getChunkId());
@@ -520,6 +560,11 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
         vo.setCostEstimate(m.getCostEstimate());
         vo.setCreatedAt(m.getCreatedAt());
         vo.setCitations(List.of());
+        vo.setOptimizedPrompt(m.getOptimizedPrompt());
+        Map<String, Object> plan = m.getPlanJson();
+        vo.setPlan(plan == null || plan.isEmpty() ? null : plan);
+        vo.setToolTrace(m.getToolTrace() == null ? List.of() : m.getToolTrace());
+        vo.setArtifacts(List.of());
         return vo;
     }
 

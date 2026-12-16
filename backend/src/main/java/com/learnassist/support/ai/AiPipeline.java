@@ -1,19 +1,28 @@
 package com.learnassist.support.ai;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.learnassist.common.exception.BizException;
+import com.learnassist.common.exception.ErrorCode;
 import com.learnassist.support.ai.cite.Citation;
 import com.learnassist.support.ai.cite.CitationExtractor;
 import com.learnassist.support.ai.generate.ChatGenerator;
+import com.learnassist.support.ai.generate.SseChatGenerator;
 import com.learnassist.support.ai.intent.Intent;
 import com.learnassist.support.ai.intent.IntentClassifier;
 import com.learnassist.support.ai.intervention.RuleChainPolicy;
+import com.learnassist.support.ai.preflight.Plan;
+import com.learnassist.support.ai.preflight.Planner;
+import com.learnassist.support.ai.preflight.PromptOptimizer;
 import com.learnassist.support.ai.prompt.AssembledPrompt;
 import com.learnassist.support.ai.prompt.PromptAssembler;
 import com.learnassist.support.ai.retrieve.RetrievalHit;
 import com.learnassist.support.ai.retrieve.Retriever;
+import com.learnassist.support.ai.tool.ToolAction;
 import com.learnassist.support.ai.tool.ToolCall;
 import com.learnassist.support.ai.tool.ToolRegistry;
 import com.learnassist.support.ai.tool.ToolResult;
 import com.learnassist.support.ai.tool.ToolSpec;
+import com.learnassist.support.llm.adapter.LlmCallException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -26,13 +35,16 @@ import java.util.function.Consumer;
 /**
  * AI 管线编排器。
  *
- * <p>七个阶段串起来：
+ * <p>整套阶段串起来：
  * <pre>
- *   意图识别 → 检索 → 重排(省略) → 干预判定 → 提示组装 → 生成 → 引用归因
+ *   意图识别 → 提示词优化(预生成) → 检索 → 生成前计划(预生成) → 干预判定 → 提示组装 → 生成(带工具循环) → 引用归因
  * </pre>
  *
- * <p>每一段都是可替换的接口实现，本类只负责按顺序调用。
- * 任何一段失败都不让整条回答挂掉——见各段的降级逻辑。
+ * <p>预生成的两段（提示词优化、计划）都是「增强不是依赖」：模型调用/解析失败就按原话、
+ * 默认计划继续跑，不能让整轮回答挂掉。讨提示（hint）场景跳过预生成（{@code skipPreflight}）。
+ *
+ * <p>工具循环走 {@link SseChatGenerator} 的 OpenAI 兼容流式通道（原生支持 tool_calls 分片协议）；
+ * 主生成仍用注入的 {@link ChatGenerator}（默认 Spring AI）。工具通道不可用时回退普通生成。
  */
 @Slf4j
 @Component
@@ -41,6 +53,7 @@ public class AiPipeline {
     private static final int TOP_K = 5;
     private static final double DEFAULT_TEMPERATURE = 0.7;
     private static final int DEFAULT_MAX_TOKENS = 1024;
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /**
      * 工具循环最多几轮。
@@ -55,26 +68,35 @@ public class AiPipeline {
     private final RuleChainPolicy interventionPolicy;
     private final PromptAssembler promptAssembler;
     private final ChatGenerator generator;
+    private final SseChatGenerator toolGenerator;
     private final CitationExtractor citationExtractor;
     private final ToolRegistry toolRegistry;
+    private final PromptOptimizer promptOptimizer;
+    private final Planner planner;
 
     public AiPipeline(IntentClassifier intentClassifier,
                       Retriever retriever,
                       RuleChainPolicy interventionPolicy,
                       PromptAssembler promptAssembler,
                       ChatGenerator generator,
+                      SseChatGenerator toolGenerator,
                       CitationExtractor citationExtractor,
-                      ToolRegistry toolRegistry) {
+                      ToolRegistry toolRegistry,
+                      PromptOptimizer promptOptimizer,
+                      Planner planner) {
         this.intentClassifier = intentClassifier;
         this.retriever = retriever;
         this.interventionPolicy = interventionPolicy;
         this.promptAssembler = promptAssembler;
         this.generator = generator;
+        this.toolGenerator = toolGenerator;
         this.citationExtractor = citationExtractor;
         this.toolRegistry = toolRegistry;
+        this.promptOptimizer = promptOptimizer;
+        this.planner = planner;
         org.slf4j.LoggerFactory.getLogger(AiPipeline.class)
-                .info("AI 管线就绪，生成器 = {}（{}）", generator.name(),
-                        generator.getClass().getSimpleName());
+                .info("AI 管线就绪，生成器 = {}（{}），工具 {} 个，预生成（提示词优化+计划）已启用",
+                        generator.name(), generator.getClass().getSimpleName(), toolRegistry.specs().size());
     }
 
     /**
@@ -84,31 +106,64 @@ public class AiPipeline {
      * @param onDelta 流式回调，可为 null
      */
     public PipelineResult run(PipelineContext ctx, Consumer<String> onDelta) {
-        return run(ctx, onDelta, null);
+        return run(ctx, onDelta, null, null);
     }
 
     /**
-     * @param onTool 模型每请求调用一个工具回调一次，用于前端显示"正在翻查资料"。
+     * @param onTool 模型每请求调用一个工具回调一次（参数是工具名），用于前端显示"正在翻查资料"。
      *               可以为 null（非流式调用方不关心）。
      */
     public PipelineResult run(PipelineContext ctx, Consumer<String> onDelta,
                               Consumer<String> onTool) {
+        return run(ctx, onDelta, onTool, null);
+    }
+
+    /**
+     * @param onAiEvent 预生成/计划/操作事件的 JSON 回调（SSE 的 ai 事件）：
+     *                  {"type":"phase","stage":"optimize","label":"正在优化你的提问…"}
+     *                  {"type":"plan","plan":{...}}
+     *                  {"type":"action","name":"create_todos","label":"…","summary":"…","artifactIds":[…]}
+     *                  可以为 null。
+     */
+    public PipelineResult run(PipelineContext ctx, Consumer<String> onDelta,
+                              Consumer<String> onTool, Consumer<String> onAiEvent) {
         long start = System.currentTimeMillis();
 
         if (ctx.getEndpoint() == null) {
-            throw new com.learnassist.common.exception.BizException(
-                    com.learnassist.common.exception.ErrorCode.LLM_NOT_CONFIGURED,
+            throw new BizException(ErrorCode.LLM_NOT_CONFIGURED,
                     "还没有配置可用的模型，请先到设置页添加");
         }
 
-        // ① 意图
+        // ⓪ 记录原话；意图用原话判——避免优化改写把「直接告诉我」这类字面线索洗掉
+        ctx.setRawQuestion(ctx.getQuestion());
         ctx.setIntent(intentClassifier.classify(ctx));
 
-        // ② 检索：闲聊不检索，省一次查询
+        // ⓪.5 预生成·提示词优化：失败或跳过时沿用原话
+        if (!ctx.isSkipPreflight()) {
+            phase(onAiEvent, "optimize", "正在优化你的提问…");
+            String optimized = promptOptimizer.optimize(ctx);
+            if (optimized != null && !optimized.isBlank()) {
+                ctx.setQuestion(optimized);
+            }
+            ctx.setOptimizedQuestion(ctx.getQuestion());
+        }
+
+        // ① 检索：闲聊不检索，省一次查询（用优化后的提问）
+        if (!ctx.isSkipPreflight()) {
+            phase(onAiEvent, "retrieve", "正在检索你的资料…");
+        }
         List<RetrievalHit> hits = ctx.getIntent() == Intent.SMALL_TALK
                 ? List.of()
                 : retriever.retrieve(ctx, TOP_K);
         ctx.setHits(hits);
+
+        // ② 预生成·回答计划（生成前）
+        if (!ctx.isSkipPreflight()) {
+            phase(onAiEvent, "plan", "正在制定回答计划…");
+            Plan plan = planner.plan(ctx);
+            ctx.setPlan(plan);
+            emitPlan(onAiEvent, plan);
+        }
 
         // ③ 干预判定：预设 > 用户手选 > 规则链
         if (ctx.getPresetHelpLevel() != null && !"AUTO".equals(ctx.getPresetHelpLevel())) {
@@ -125,19 +180,24 @@ public class AiPipeline {
         ctx.setPrompt(prompt);
 
         // ⑤ 生成（流式 + 工具循环）
+        if (!ctx.isSkipPreflight()) {
+            phase(onAiEvent, "generate", "正在生成回答…");
+        }
         int[] usage = new int[2];
-        String answer = generate(ctx, prompt, onDelta, onTool, usage);
+        String answer = generate(ctx, prompt, onDelta, onTool, onAiEvent, usage);
 
         // ⑥ 引用归因
         List<Citation> citations = citationExtractor.extract(answer, hits);
 
         int latency = (int) (System.currentTimeMillis() - start);
-        log.info("管线完成 intent={} level={} rule={} hits={} citations={} tokens={}/{} {}ms",
+        log.info("管线完成 intent={} level={} rule={} hits={} citations={} tools={} tokens={}/{} {}ms",
                 ctx.getIntent(), ctx.getDecision().getLevel(), ctx.getDecision().getRuleHit(),
-                hits.size(), citations.size(), usage[0], usage[1], latency);
+                hits.size(), citations.size(), ctx.getToolTrace().size(), usage[0], usage[1], latency);
 
         return new PipelineResult(answer, citations, ctx.getDecision(),
-                usage[0], usage[1], latency);
+                usage[0], usage[1], latency,
+                ctx.getOptimizedQuestion(), ctx.getPlan(),
+                List.copyOf(ctx.getToolTrace()), List.copyOf(ctx.getArtifactIds()));
     }
 
     /**
@@ -149,9 +209,12 @@ public class AiPipeline {
      *
      * <p>中间轮次的文本也推给前端——模型通常会说"我先翻一下资料"，
      * 学生看着比干等强。但只有**最后一轮**的文本算最终答案，进引用归因和落库。
+     *
+     * <p>工具通道（{@link SseChatGenerator}）不可用/失败且还没推出半截文字时，回退普通生成。
      */
     private String generate(PipelineContext ctx, AssembledPrompt prompt,
-                            Consumer<String> onDelta, Consumer<String> onTool, int[] usage) {
+                            Consumer<String> onDelta, Consumer<String> onTool,
+                            Consumer<String> onAiEvent, int[] usage) {
 
         if (toolRegistry.isEmpty()) {
             return plainGenerate(ctx, prompt, onDelta, usage);
@@ -165,17 +228,19 @@ public class AiPipeline {
                 .map(ToolSpec::toFunctionDefinition).toList();
 
         StringBuilder finalAnswer = new StringBuilder();
+        boolean[] anyDelta = {false};
 
         for (int round = 0; round < MAX_TOOL_ROUNDS; round++) {
             StringBuilder roundText = new StringBuilder();
             ChatGenerator.ToolStreamResult result;
             try {
-                result = generator.streamWithTools(
+                result = toolGenerator.streamWithTools(
                         new ChatGenerator.ToolStreamRequest(
                                 ctx.getEndpoint(), messages,
                                 temperature(ctx), maxTokens(ctx), tools),
                         delta -> {
                             roundText.append(delta);
+                            anyDelta[0] = true;
                             if (onDelta != null) {
                                 onDelta.accept(delta);
                             }
@@ -187,8 +252,20 @@ public class AiPipeline {
                             }
                         });
             } catch (UnsupportedOperationException e) {
-                // 当前生成器不支持工具调用，退回普通生成，不能让整轮回答失败
+                // 工具通道不支持：回退普通生成，不能让整轮回答失败
                 log.debug("生成器 {} 不支持工具，降级", generator.name());
+                if (anyDelta[0]) {
+                    finalAnswer.append(roundText);
+                    break;
+                }
+                return plainGenerate(ctx, prompt, onDelta, usage);
+            } catch (LlmCallException e) {
+                // 工具通道失败：已推了半截就收尾，否则用普通生成兜底
+                log.warn("工具生成通道失败（http={}），回退普通生成：{}", e.getHttpStatus(), e.getMessage());
+                if (anyDelta[0]) {
+                    finalAnswer.append(roundText);
+                    break;
+                }
                 return plainGenerate(ctx, prompt, onDelta, usage);
             }
 
@@ -208,12 +285,52 @@ public class AiPipeline {
             messages.add(assistantToolCallMessage(roundText.toString(), result.toolCalls()));
 
             for (ToolCall call : result.toolCalls()) {
+                int before = ctx.getToolTrace().size();
                 ToolResult tr = toolRegistry.execute(call, ctx);
+                // 工具自己写的足迹（有副作用/需要摘要的会写）；只读工具没有写就用一行摘要补上
+                List<ToolAction> added = new ArrayList<>(
+                        ctx.getToolTrace().subList(before, ctx.getToolTrace().size()));
+                if (added.isEmpty()) {
+                    ToolAction auto = new ToolAction(call.name(), toolRegistry.labelOf(call.name()),
+                            briefResult(tr.content()));
+                    ctx.addToolAction(auto);
+                    added.add(auto);
+                }
+                for (ToolAction action : added) {
+                    emitAction(onAiEvent, action);
+                }
+
                 Map<String, Object> toolMsg = new LinkedHashMap<>();
                 toolMsg.put("role", "tool");
                 toolMsg.put("tool_call_id", tr.callId());
                 toolMsg.put("content", tr.content());
                 messages.add(toolMsg);
+            }
+        }
+
+        // 三轮都停在「请求工具」上：追加一次不带工具的收尾生成，避免最终回答为空
+        if (finalAnswer.length() == 0) {
+            log.warn("工具循环达到上限仍无最终回答，追加一次不带工具的收尾生成");
+            try {
+                ChatGenerator.ToolStreamResult tail = toolGenerator.streamWithTools(
+                        new ChatGenerator.ToolStreamRequest(ctx.getEndpoint(), messages,
+                                temperature(ctx), maxTokens(ctx), List.of()),
+                        delta -> {
+                            finalAnswer.append(delta);
+                            if (onDelta != null) {
+                                onDelta.accept(delta);
+                            }
+                        },
+                        call -> { });
+                if (tail.usage() != null) {
+                    usage[0] += tail.usage().promptTokens();
+                    usage[1] += tail.usage().completionTokens();
+                }
+                if (finalAnswer.length() == 0 && tail.text() != null) {
+                    finalAnswer.append(tail.text());
+                }
+            } catch (Exception e) {
+                log.warn("工具循环收尾生成失败：{}", e.getMessage());
             }
         }
 
@@ -255,21 +372,67 @@ public class AiPipeline {
                 onDelta.accept(delta);
             }
         }, u -> {
-            usage[0] = u.promptTokens();
-            usage[1] = u.completionTokens();
+            usage[0] += u.promptTokens();
+            usage[1] += u.completionTokens();
         });
         return buf.toString();
     }
 
+    /* ==================== 事件推送 ==================== */
+
+    private void phase(Consumer<String> onAiEvent, String stage, String label) {
+        Map<String, Object> ev = new LinkedHashMap<>();
+        ev.put("type", "phase");
+        ev.put("stage", stage);
+        ev.put("label", label);
+        emit(onAiEvent, ev);
+    }
+
+    private void emitPlan(Consumer<String> onAiEvent, Plan plan) {
+        if (plan == null) {
+            return;
+        }
+        Map<String, Object> ev = new LinkedHashMap<>();
+        ev.put("type", "plan");
+        ev.put("plan", plan);
+        emit(onAiEvent, ev);
+    }
+
+    private void emitAction(Consumer<String> onAiEvent, ToolAction action) {
+        if (action == null) {
+            return;
+        }
+        Map<String, Object> ev = new LinkedHashMap<>();
+        ev.put("type", "action");
+        ev.put("name", action.name());
+        ev.put("label", action.label());
+        ev.put("summary", action.summary());
+        ev.put("artifactIds", action.artifactIds() == null ? List.of() : action.artifactIds());
+        emit(onAiEvent, ev);
+    }
+
+    private void emit(Consumer<String> onAiEvent, Object payload) {
+        if (onAiEvent == null) {
+            return;
+        }
+        try {
+            onAiEvent.accept(MAPPER.writeValueAsString(payload));
+        } catch (Exception e) {
+            log.debug("AI 事件序列化失败：{}", e.getMessage());
+        }
+    }
+
+    private String briefResult(String content) {
+        if (content == null) {
+            return "";
+        }
+        String one = content.replaceAll("\\s+", " ").trim();
+        return one.length() <= 90 ? one : one.substring(0, 90) + "…";
+    }
+
     /**
      * 没被预设固定时，用户手选与规则链谁说了算。
-     *
-     * <p>规则只允许把帮助强度往「更少」的方向调——这正是产品的立意：学生该自己
-     * 思考的时候，系统主动降低帮助。反过来说，用户主动选了「引导思考」，规则就
-     * 不该擅自加码成「直接解答」。
-     *
-     * <p>唯一例外是用户当场明确要答案（ASKED_FOR_ANSWER），那是此刻的明确表态，
-     * 优先级高于滑块上先前的偏好。
+     * ... (keep original comment)
      */
     private HelpDecision resolveLevel(PipelineContext ctx) {
         HelpDecision auto = interventionPolicy.decide(ctx);

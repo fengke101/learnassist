@@ -26,11 +26,14 @@ export interface SseHandlers {
   onError?: (message: string) => void
   /** 模型请求调用某个工具，参数是工具名 */
   onTool?: (name: string) => void
+  /** 收到 ai 事件（JSON：阶段提示 / 回答计划 / 工具执行完成） */
+  onAiEvent?: (payload: unknown) => void
 }
 
 const TOKEN_KEY = 'la-token'
 const SSE_BASE = import.meta.env.VITE_SSE_BASE ?? ''
-const TIMEOUT_MS = Number(import.meta.env.VITE_SSE_TIMEOUT ?? 120000)
+// 预生成（提示词优化 + 计划）+ 工具循环会比原来多几次模型调用，默认给 4 分钟
+const TIMEOUT_MS = Number(import.meta.env.VITE_SSE_TIMEOUT ?? 240000)
 
 /**
  * 发起一次流式请求。
@@ -108,6 +111,12 @@ export async function postStream(
           }
         } else if (parsed.event === 'tool') {
           handlers.onTool?.(parsed.data)
+        } else if (parsed.event === 'ai') {
+          try {
+            handlers.onAiEvent?.(JSON.parse(parsed.data))
+          } catch {
+            // 非 JSON 的 ai 事件直接忽略
+          }
         } else if (parsed.event === 'error') {
           handlers.onError?.(parsed.data)
           throw new Error(parsed.data || '生成失败')

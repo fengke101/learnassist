@@ -65,6 +65,39 @@ export interface Citation {
   anchor: string
 }
 
+/** 生成前回答计划的一步 */
+export interface AiPlanStep {
+  title: string
+  detail?: string
+  tools?: string[]
+}
+
+/** 生成前的回答计划（后端预生成） */
+export interface AiPlan {
+  goal?: string
+  steps: AiPlanStep[]
+}
+
+/** 一次工具调用的足迹（操作能力的结果） */
+export interface AiToolAction {
+  name: string
+  label?: string
+  summary?: string
+  artifactIds?: number[]
+}
+
+/** AI 生成的学习产物（文件 / 文档总结 / 练习卷） */
+export interface AiArtifact {
+  id: number
+  title: string
+  kind: 'file' | 'summary' | 'quiz' | string
+  format: string
+  messageId?: number
+  createdAt?: string
+  /** 只有详情接口才带正文 */
+  content?: string
+}
+
 export interface ChatMessage {
   id: number
   role: 'USER' | 'ASSISTANT'
@@ -76,6 +109,14 @@ export interface ChatMessage {
   tokenOut?: number
   costEstimate?: number
   createdAt: string
+  /** 提示词优化后的提问（为空表示没有优化 / 跳过了预生成） */
+  optimizedPrompt?: string
+  /** 生成前的回答计划 */
+  plan?: AiPlan | null
+  /** 本轮工具调用足迹 */
+  toolTrace?: AiToolAction[]
+  /** 本轮生成的文件/总结/练习卷 */
+  artifacts?: AiArtifact[]
 }
 
 export interface Conversation {

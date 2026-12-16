@@ -35,6 +35,11 @@ public class SearchMoreTool implements AgentTool {
     private final DocumentMapper documentMapper;
 
     @Override
+    public String label() {
+        return "翻查资料";
+    }
+
+    @Override
     public ToolSpec spec() {
         return ToolSpec.ofStringArg(
                 "search_more",

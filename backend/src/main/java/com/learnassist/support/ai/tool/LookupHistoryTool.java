@@ -26,6 +26,11 @@ public class LookupHistoryTool implements AgentTool {
     private final MessageMapper messageMapper;
 
     @Override
+    public String label() {
+        return "回看历史提问";
+    }
+
+    @Override
     public ToolSpec spec() {
         return new ToolSpec("lookup_history",
                 "翻看本次对话里学生问过的全部问题（不受提示词里仅保留最近几轮的限制）。"
