@@ -84,6 +84,8 @@ export interface AiToolAction {
   label?: string
   summary?: string
   artifactIds?: number[]
+  /** false = 这次调用失败（前端标 ✕） */
+  ok?: boolean
 }
 
 /** AI 生成的学习产物（文件 / 文档总结 / 练习卷） */

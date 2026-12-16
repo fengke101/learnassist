@@ -408,6 +408,7 @@ public class AiPipeline {
         ev.put("label", action.label());
         ev.put("summary", action.summary());
         ev.put("artifactIds", action.artifactIds() == null ? List.of() : action.artifactIds());
+        ev.put("ok", action.ok());
         emit(onAiEvent, ev);
     }
 

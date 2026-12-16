@@ -112,6 +112,7 @@ public class CreateTodosTool implements AgentTool {
         }
 
         if (created.isEmpty()) {
+            ctx.addToolAction(ToolAction.fail("create_todos", label(), "没有可建立的任务（todos 为空）"));
             return "没有可建立的任务（todos 为空或格式不对）。请传入 todos 数组，每项含 title。";
         }
 

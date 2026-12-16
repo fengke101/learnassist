@@ -59,7 +59,8 @@ public class SaveFileTool implements AgentTool {
             title = "学习笔记";
         }
         if (content.isBlank()) {
-            return "没有提供文件正文（content 为空），没有生成文件。";
+            ctx.addToolAction(ToolAction.fail("save_file", label(), "没有提供文件正文，未生成文件"));
+            return "没有提供文件正文（content 为空），没有生成文件。请在 content 里放完整的文件正文后再调用一次。";
         }
         if (content.length() > MAX_CONTENT) {
             content = content.substring(0, MAX_CONTENT) + "\n\n…（已截断：超过 " + MAX_CONTENT + " 字符）";

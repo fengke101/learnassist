@@ -206,7 +206,7 @@ function onToolCall(name: string) {
 /** 后端 SSE 的 ai 事件：阶段提示 / 回答计划 / 工具执行完成 */
 function onAiEvent(raw: unknown) {
   if (!raw || typeof raw !== 'object') return
-  const ev = raw as { type?: string; label?: string; name?: string; summary?: string }
+  const ev = raw as { type?: string; label?: string; name?: string; summary?: string; ok?: boolean }
   if (ev.type === 'phase') {
     phaseLine.value = ev.label ?? ''
     toolStatus.value = ''
@@ -214,7 +214,7 @@ function onAiEvent(raw: unknown) {
   } else if (ev.type === 'plan') {
     phaseLine.value = '计划已生成，开始回答…'
   } else if (ev.type === 'action') {
-    liveActions.value.push({ name: ev.name ?? '', label: ev.label, summary: ev.summary })
+    liveActions.value.push({ name: ev.name ?? '', label: ev.label, summary: ev.summary, ok: ev.ok })
   }
 }
 
@@ -576,8 +576,8 @@ function openCitation(c: Citation) {
             </div>
 
             <div v-if="m.toolTrace && m.toolTrace.length" class="msg__acts">
-              <div v-for="(a, ai) in m.toolTrace" :key="ai" class="act">
-                <span class="act__tick">✓</span>
+              <div v-for="(a, ai) in m.toolTrace" :key="ai" class="act" :class="{ 'act--fail': a.ok === false }">
+                <span class="act__tick" :class="{ 'is-fail': a.ok === false }">{{ a.ok === false ? '✕' : '✓' }}</span>
                 <span class="act__label">{{ a.label || a.name }}</span>
                 <span v-if="a.summary" class="act__sum">{{ a.summary }}</span>
               </div>
@@ -622,7 +622,7 @@ function openCitation(c: Citation) {
         <div v-if="sending" class="live">
           <span class="live__dot" />
           <span class="live__text">{{ phaseLine || toolStatus || '正在思考…' }}</span>
-          <span v-for="(a, i) in liveActions" :key="i" class="live__act">✓ {{ a.label || a.name }}</span>
+          <span v-for="(a, i) in liveActions" :key="i" class="live__act" :class="{ 'is-fail': a.ok === false }">{{ a.ok === false ? '✕' : '✓' }} {{ a.label || a.name }}</span>
         </div>
       </div>
     </div>
@@ -1297,6 +1297,14 @@ function openCitation(c: Citation) {
   &__tick {
     color: var(--green);
     font-weight: 700;
+
+    &.is-fail {
+      color: var(--red);
+    }
+  }
+
+  &--fail .act__label {
+    color: var(--muted);
   }
 
   &__label {
@@ -1375,6 +1383,10 @@ function openCitation(c: Citation) {
   &__act {
     color: var(--green);
     font-size: 11px;
+
+    &.is-fail {
+      color: var(--red);
+    }
   }
 }
 

@@ -73,6 +73,7 @@ public class SummarizeDocumentTool implements AgentTool {
         JsonNode args = ToolArgs.parse(arguments);
         Document doc = resolveDoc(ctx, args);
         if (doc == null) {
+            ctx.addToolAction(ToolAction.fail("summarize_document", label(), "没有找到可总结的文档"));
             return "没有找到可总结的文档：请先调用 list_documents 查看文档 id，再在 documentId 里填上；或让学生给当前对话挂一份资料。";
         }
 
@@ -94,6 +95,8 @@ public class SummarizeDocumentTool implements AgentTool {
             source.append("\n\n");
         }
         if (source.length() == 0) {
+            ctx.addToolAction(ToolAction.fail("summarize_document", label(),
+                    "《" + doc.getTitle() + "》还没有可用的正文"));
             return "《" + doc.getTitle() + "》还没有解析出可用的正文（状态：" + doc.getStatus() + "），暂时无法总结。";
         }
 
@@ -109,10 +112,12 @@ public class SummarizeDocumentTool implements AgentTool {
                     out::append, u -> { });
         } catch (Exception e) {
             log.warn("文档总结调用模型失败：{}", e.getMessage());
+            ctx.addToolAction(ToolAction.fail("summarize_document", label(), "总结生成失败（模型调用失败）"));
             return "总结生成失败（模型调用失败：" + e.getMessage() + "），没有生成文件。";
         }
         String md = out.toString().trim();
         if (md.isEmpty()) {
+            ctx.addToolAction(ToolAction.fail("summarize_document", label(), "总结生成失败（模型没有返回内容）"));
             return "总结生成失败（模型没有返回内容），没有生成文件。";
         }
 

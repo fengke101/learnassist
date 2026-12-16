@@ -85,6 +85,7 @@ public class CreateQuizTool implements AgentTool {
 
         List<DocumentChunk> chunks = pickChunks(ctx, topic, docId);
         if (chunks.isEmpty()) {
+            ctx.addToolAction(ToolAction.fail("create_quiz", label(), "没有找到与「" + topic + "」相关的资料片段，未出题"));
             return "没有找到与「" + topic + "」相关的资料片段，无法出题。可以先用 search_more 换个关键词查一下，或先让学生上传相关资料。";
         }
 
@@ -101,6 +102,7 @@ public class CreateQuizTool implements AgentTool {
             }
         }
         if (generated.isEmpty()) {
+            ctx.addToolAction(ToolAction.fail("create_quiz", label(), "题目生成失败，未新增复习题"));
             return "题目生成失败（模型输出无法解析或调用失败），这次没有新增复习题。可以稍后再试。";
         }
 
