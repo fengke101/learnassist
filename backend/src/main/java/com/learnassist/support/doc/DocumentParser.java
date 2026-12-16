@@ -32,7 +32,16 @@ public interface DocumentParser {
     record ParsedDocument(List<ParsedPage> pages, int totalChars) {
     }
 
-    /** 一页 */
-    record ParsedPage(int pageNo, String title, List<String> paragraphs) {
+    /**
+     * 一页。
+     *
+     * <p>startMs / endMs 只对音频类有意义（转写分段在录音里的起止时间，毫秒）；
+     * 其它类型为 null。证据锚点靠它从「页码」变成「时间点」。
+     */
+    record ParsedPage(int pageNo, String title, List<String> paragraphs,
+                      Integer startMs, Integer endMs) {
+        public ParsedPage(int pageNo, String title, List<String> paragraphs) {
+            this(pageNo, title, paragraphs, null, null);
+        }
     }
 }

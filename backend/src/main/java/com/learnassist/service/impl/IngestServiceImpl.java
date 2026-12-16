@@ -9,6 +9,7 @@ import com.learnassist.model.entity.Document;
 import com.learnassist.model.entity.IngestTask;
 import com.learnassist.model.vo.DocumentVO;
 import com.learnassist.service.IngestService;
+import com.learnassist.support.doc.AudioTranscriptParser;
 import com.learnassist.support.doc.LocalFileStorage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -42,12 +43,30 @@ public class IngestServiceImpl implements IngestService {
     private final IngestTaskMapper taskMapper;
     private final LocalFileStorage storage;
     private final ParseWorker parseWorker;
+    private final AudioTranscriptParser transcriptParser;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public DocumentVO upload(Long userId, MultipartFile file, Long courseId) {
+        return upload(userId, file, courseId, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public DocumentVO upload(Long userId, MultipartFile file, Long courseId, String transcript) {
         if (file == null || file.isEmpty()) {
             throw new BizException(ErrorCode.PARAM_INVALID, "请选择要上传的文件");
+        }
+
+        // 浏览器端本地 ASR 的预转写（可选）：格式校验放在最前面，不合法立刻拒绝、不落盘
+        String preTranscript = null;
+        String transcriptText = transcript == null ? "" : transcript.trim();
+        if (!transcriptText.isEmpty()) {
+            if (transcriptText.length() > 2 * 1024 * 1024) {
+                throw new BizException(ErrorCode.PARAM_INVALID, "转写结果太大（上限 2MB）");
+            }
+            transcriptParser.parse(transcriptText);
+            preTranscript = transcriptText;
         }
         if (file.getSize() > MAX_BYTES) {
             throw new BizException(ErrorCode.PARAM_INVALID, "文件不能超过 100MB");
@@ -75,6 +94,7 @@ public class IngestServiceImpl implements IngestService {
         doc.setProgress(5);
         doc.setSizeBytes(file.getSize());
         doc.setStorageKey(key);
+        doc.setPreTranscript(preTranscript);
         doc.setChunkCount(0);
         doc.setCreatedAt(OffsetDateTime.now());
         doc.setUpdatedAt(OffsetDateTime.now());

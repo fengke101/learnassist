@@ -27,7 +27,7 @@ function gotoPage(no: number) {
 }
 
 function gotoTime(ms: number) {
-  void router.replace({ query: { ...route.query, t: String(Math.floor(ms / 1000)) } })
+  void router.replace({ query: { ...route.query, t: String(Math.round(ms) / 1000) } })
 }
 
 /** 目录类型由文档类型决定 */
@@ -61,7 +61,7 @@ const tocKind = computed<'pages' | 'transcript' | 'images' | 'none'>(() => {
       <div class="info">
         <div class="info__title">{{ doc.title }}</div>
         <div class="info__meta">
-          <span v-if="doc.pageCount">{{ doc.pageCount }} 页</span>
+          <span v-if="doc.type !== 'AUDIO' && doc.pageCount">{{ doc.pageCount }} 页</span>
           <span v-if="doc.sizeBytes">{{ formatSize(doc.sizeBytes) }}</span>
           <span v-if="content.durationMs">{{ formatDuration(content.durationMs) }}</span>
         </div>

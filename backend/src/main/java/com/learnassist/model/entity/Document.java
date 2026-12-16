@@ -43,6 +43,9 @@ public class Document {
 
     private String errorMessage;
 
+    /** 客户端预转写结果（JSON：{durationMs,segments:[{startMs,endMs,text}]}），音频走本地 ASR 时随上传表单带来 */
+    private String preTranscript;
+
     private OffsetDateTime createdAt;
 
     private OffsetDateTime updatedAt;

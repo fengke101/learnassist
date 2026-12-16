@@ -127,20 +127,23 @@ async function onFilePicked(ev: Event) {
   uploadStage.value = null
   try {
     let toUpload = file
+    let preTranscript: string | undefined
     if (AUDIO_RE.test(file.name)) {
       // 取不到模式就按云端走：服务端会用自己的 ASR 端点
       const mode = await asrModeApi.get().then((r) => r.mode).catch(() => 'cloud' as const)
       if (mode === 'local') {
         uploadStage.value = 'asr'
-        const text = await transcribeAudio(file, (p) => {
+        const result = await transcribeAudio(file, (p) => {
           if (p.stage === 'download') uploadPercent.value = p.percent
         })
-        if (!text.trim()) throw new Error('本地转写没有识别出文本')
-        // 转写结果作为 txt 文档入库：转写文本可检索、可引用
-        toUpload = new File([text], `${file.name.replace(/\.[^.]+$/, '')}.txt`, {
-          type: 'text/plain',
+        if (!result.text.trim()) throw new Error('本地转写没有识别出文本')
+        // 原音频照样上传，转写分段带毫秒时间戳随表单提交：
+        // 服务端把它们写进 chunk 的 audio_start_ms/end_ms，证据锚点才能落到真实的录音时间点
+        preTranscript = JSON.stringify({
+          durationMs: result.durationMs,
+          segments: result.segments,
         })
-        toast.success(`《${file.name}》已在本地转写为文本`)
+        toast.success(`《${file.name}》已在本地转写，共 ${result.segments.length} 段`)
       }
     } else if (IMAGE_RE.test(file.name)) {
       // 取不到模式就按云端走：服务端会用自己的 OCR 端点
@@ -164,6 +167,7 @@ async function onFilePicked(ev: Event) {
       onProgress: (p) => {
         uploadPercent.value = p
       },
+      transcript: preTranscript,
     })
     toast.success(`《${file.name}》已上传，正在解析`)
     await reload()

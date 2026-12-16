@@ -84,45 +84,53 @@ public class DocumentContentServiceImpl implements DocumentContentService {
             out.put("images", List.of("/api/documents/" + doc.getId() + "/raw"));
         }
         if ("AUDIO".equals(doc.getDocType())) {
-            out.put("transcript", toTranscript(pages));
-            // 外部 ASR 只返回文本段落，不带真实时长；按页数粗估，够播放器画进度条
-            out.put("durationMs", Math.max(1, pages.size()) * 30_000);
+            List<Map<String, Object>> transcript = toTranscript(chunks);
+            out.put("transcript", transcript);
+            out.put("durationMs", audioDurationMs(doc, transcript));
         }
         return out;
     }
 
     /**
-     * 把按页组织的块摊成转写分段。
+     * 音频转写分段。
      *
-     * <p>外部 ASR 端点返回的是 {"pages":[{"pageNo","paragraphs"}]}，没有时间戳。
-     * 这里按每页 30 秒均分，只为让播放器有时间轴可用；真实对齐要等 ASR 返回毫秒时间戳。
+     * <p>优先用知识块上的真实音频时间（audio_start_ms / audio_end_ms）：云端 ASR 返回时间段、
+     * 浏览器本地 Whisper 带时间戳，都在解析时写进 chunk。老数据没有时间戳时按每块 30 秒顺延兜底，
+     * 至少保证播放器还有一条能用的时间轴。
      */
-    @SuppressWarnings("unchecked")
-    private List<Map<String, Object>> toTranscript(List<Map<String, Object>> pages) {
+    private List<Map<String, Object>> toTranscript(List<DocumentChunk> chunks) {
         List<Map<String, Object>> out = new ArrayList<>();
         int cursor = 0;
-        for (Map<String, Object> page : pages) {
-            List<Map<String, Object>> blocks = (List<Map<String, Object>>) page.get("blocks");
-            if (blocks == null || blocks.isEmpty()) {
-                continue;
-            }
-            StringBuilder sb = new StringBuilder();
-            for (Map<String, Object> block : blocks) {
-                Object text = block.get("text");
-                if (text != null) {
-                    if (!sb.isEmpty()) {
-                        sb.append(' ');
-                    }
-                    sb.append(text);
-                }
-            }
+        for (DocumentChunk c : chunks) {
+            int start = c.getAudioStartMs() != null ? c.getAudioStartMs() : cursor;
+            int end = c.getAudioEndMs() != null ? c.getAudioEndMs() : start + 30_000;
+            end = Math.max(start, end);
             Map<String, Object> seg = new LinkedHashMap<>();
-            seg.put("startMs", cursor);
-            cursor += 30_000;
-            seg.put("endMs", cursor);
-            seg.put("text", sb.toString());
+            seg.put("id", c.getId());
+            seg.put("startMs", start);
+            seg.put("endMs", end);
+            seg.put("text", c.getContent() == null ? "" : c.getContent());
             out.add(seg);
+            cursor = Math.max(cursor, end);
         }
         return out;
+    }
+
+    /** 音频总时长：文档上的 duration_sec 优先，其次最后一段 endMs，最后按段数 × 30 秒 */
+    private int audioDurationMs(Document doc, List<Map<String, Object>> transcript) {
+        if (doc.getDurationSec() != null && doc.getDurationSec() > 0) {
+            return doc.getDurationSec() * 1000;
+        }
+        int maxEnd = 0;
+        for (Map<String, Object> seg : transcript) {
+            Object e = seg.get("endMs");
+            if (e instanceof Number n) {
+                maxEnd = Math.max(maxEnd, n.intValue());
+            }
+        }
+        if (maxEnd > 0) {
+            return maxEnd;
+        }
+        return Math.max(1, transcript.size()) * 30_000;
     }
 }

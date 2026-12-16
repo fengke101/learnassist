@@ -7,6 +7,7 @@ import com.learnassist.mapper.IngestTaskMapper;
 import com.learnassist.model.entity.Document;
 import com.learnassist.model.entity.DocumentChunk;
 import com.learnassist.model.entity.IngestTask;
+import com.learnassist.support.doc.AudioTranscriptParser;
 import com.learnassist.support.doc.ChunkSplitter;
 import com.learnassist.support.doc.DocumentParser;
 import com.learnassist.support.doc.LocalFileStorage;
@@ -38,6 +39,7 @@ public class ParseWorker {
     private final ChunkSplitter splitter;
     private final com.learnassist.support.doc.ConceptExtractor conceptExtractor;
     private final List<DocumentParser> parsers;
+    private final AudioTranscriptParser transcriptParser;
 
     @Async("ingestExecutor")
     @Transactional(rollbackFor = Exception.class)
@@ -49,16 +51,27 @@ public class ParseWorker {
         long start = System.currentTimeMillis();
 
         try {
-            String ext = extOf(doc.getStorageKey(), doc.getDocType());
-            DocumentParser parser = parsers.stream()
-                    .filter(p -> p.supports().contains(ext))
-                    .findFirst()
-                    .orElseThrow(() -> new IllegalStateException(
-                            "没有可用的解析器处理 ." + ext + " 文件"));
+            DocumentParser.ParsedDocument parsed;
+            Integer transcriptDurationMs = null;
 
-            // 带上文档所属用户：ExternalAsrParser 要按该用户的配置取 ASR 端点
-            DocumentParser.ParsedDocument parsed = parser.parse(
-                    storage.resolve(doc.getStorageKey()), doc.getUserId());
+            boolean fromPreTranscript = "AUDIO".equals(doc.getDocType())
+                    && doc.getPreTranscript() != null && !doc.getPreTranscript().isBlank();
+            if (fromPreTranscript) {
+                // 浏览器本地模型已经转写完：直接用分段结果，不再调外部 ASR
+                var transcript = transcriptParser.parse(doc.getPreTranscript());
+                parsed = transcript.document();
+                transcriptDurationMs = transcript.durationMs();
+            } else {
+                String ext = extOf(doc.getStorageKey(), doc.getDocType());
+                DocumentParser parser = parsers.stream()
+                        .filter(p -> p.supports().contains(ext))
+                        .findFirst()
+                        .orElseThrow(() -> new IllegalStateException(
+                                "没有可用的解析器处理 ." + ext + " 文件"));
+
+                // 带上文档所属用户：ExternalAsrParser 要按该用户的配置取 ASR 端点
+                parsed = parser.parse(storage.resolve(doc.getStorageKey()), doc.getUserId());
+            }
 
             // 重试时先清掉旧块
             chunkMapper.delete(Wrappers.<DocumentChunk>lambdaQuery()
@@ -76,6 +89,8 @@ public class ParseWorker {
                 chunk.setSeq(d.seq());
                 chunk.setContent(d.content());
                 chunk.setPageNo(d.pageNo());
+                chunk.setAudioStartMs(d.startMs());
+                chunk.setAudioEndMs(d.endMs());
                 chunk.setTokenCount(d.tokenCount());
                 chunk.setConcepts(conceptExtractor.extract(d.content()));
                 chunk.setReviewState("APPROVED");
@@ -90,6 +105,7 @@ public class ParseWorker {
             patch.setProgress(100);
             patch.setPageCount(parsed.pages().size());
             patch.setChunkCount(drafts.size());
+            patch.setDurationSec(durationSecOf(drafts, transcriptDurationMs));
             patch.setUpdatedAt(OffsetDateTime.now());
             documentMapper.updateById(patch);
 
@@ -114,6 +130,23 @@ public class ParseWorker {
             documentMapper.updateById(patch);
             finishTask(documentId, "FAILED", shorten(e.getMessage()));
         }
+    }
+
+    /** 音频时长（秒）：优先用预转写带来的 durationMs，否则取最后一段的 endMs */
+    private Integer durationSecOf(List<ChunkSplitter.ChunkDraft> drafts, Integer explicitMs) {
+        if (explicitMs != null && explicitMs > 0) {
+            return (int) Math.ceil(explicitMs / 1000.0);
+        }
+        Integer maxEnd = null;
+        for (ChunkSplitter.ChunkDraft d : drafts) {
+            if (d.endMs() != null && (maxEnd == null || d.endMs() > maxEnd)) {
+                maxEnd = d.endMs();
+            }
+        }
+        if (maxEnd == null || maxEnd <= 0) {
+            return null;
+        }
+        return (int) Math.ceil(maxEnd / 1000.0);
     }
 
     private void finishTask(Long docId, String status, String message) {

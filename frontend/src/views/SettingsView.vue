@@ -1148,7 +1148,7 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
 
       <div v-else class="mode-local">
         <p>
-          本地模式在浏览器里跑 Whisper：转写在前端完成，音频不出本机，识别出的文本再作为文档入库。
+          本地模式在浏览器里跑 Whisper：转写在前端完成，音频不出本机；带时间戳的分段随原音频一起入库，引用可以点回录音的时间点。
         </p>
         <p class="mode-local__warn">
           模型权重首次使用时可点下方按钮下载：单机部署落到服务端 <code>data/models</code>，

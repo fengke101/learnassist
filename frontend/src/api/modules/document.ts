@@ -182,6 +182,7 @@ export const documentApi = {
       api: async () => {
         const form = new FormData()
         form.append('file', file)
+        if (options.transcript) form.append('transcript', options.transcript)
         return http.post<DocumentItem>('/api/documents/upload', form, {
           headers: { 'Content-Type': 'multipart/form-data' },
           onUploadProgress: (e) => {

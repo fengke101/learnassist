@@ -164,12 +164,51 @@ MD_CONTENT = """# 高等数学 · 极限与连续（速记）
 """
 
 
+LECTURE_SENTENCES = [
+    "同学们好，这一节课我们来讲进程与线程。",
+    "进程是资源分配的基本单位，线程是 CPU 调度的基本单位。",
+    "同一进程中的线程共享地址空间，因此线程切换不需要更换页表，也不会刷新 TLB。",
+    "而进程切换必须更换地址空间，页表一换，TLB 随之失效，这就是进程切换开销更大的原因。",
+]
+
+
+def make_lecture_transcript(out_dir: Path):
+    """演示录音 demo-lecture.wav 由 Windows SAPI 的中文语音（Huihui）合成，见 README 演示种子说明。
+    这里按录音真实时长和讲稿字数比例生成带毫秒时间戳的分段（等价于本地 Whisper 的输出格式）。"""
+    wav = out_dir / "demo-lecture.wav"
+    if not wav.exists():
+        print("跳过 demo-lecture.transcript.json：缺 demo-lecture.wav")
+        return
+    import json
+    import wave
+
+    w = wave.open(str(wav), "rb")
+    duration_ms = round(w.getnframes() / w.getframerate() * 1000)
+    w.close()
+
+    def weight(s: str) -> int:
+        return len([c for c in s if c not in "，。！？、；： \"'"])
+
+    total = sum(weight(s) for s in LECTURE_SENTENCES)
+    segments, acc = [], 0
+    for i, s in enumerate(LECTURE_SENTENCES):
+        start = round(duration_ms * acc / total)
+        acc += weight(s)
+        end = duration_ms if i == len(LECTURE_SENTENCES) - 1 else round(duration_ms * acc / total)
+        segments.append({"startMs": start, "endMs": end, "text": s})
+    (out_dir / "demo-lecture.transcript.json").write_text(
+        json.dumps({"durationMs": duration_ms, "segments": segments}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     font = pick_font()
     make_pdf(OUT / "demo-os.pdf", font)
     make_docx(OUT / "demo-tcp.docx")
     (OUT / "demo-math.md").write_text(MD_CONTENT, encoding="utf-8")
+    make_lecture_transcript(OUT)
     for f in sorted(OUT.iterdir()):
         print(f"{f.name:16s} {f.stat().st_size:>8d} bytes")
 

@@ -5,7 +5,7 @@ import { storeToRefs } from 'pinia'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { getViewer } from '@/components/viewer'
 import { useReaderStore } from '@/stores/reader'
-import { docIcon, docTypeLabel, formatSize, statusClass, statusText } from '@/utils/doc'
+import { docIcon, docTypeLabel, formatDuration, formatSize, statusClass, statusText } from '@/utils/doc'
 import type { ReaderAnchor } from '@/types/models'
 
 const route = useRoute()
@@ -46,7 +46,8 @@ function onLocate(payload: { page?: number; timeMs?: number }) {
     delete query.t
   }
   if (payload.timeMs != null) {
-    query.t = String(Math.floor(payload.timeMs / 1000))
+    // 保留毫秒精度（用小数秒）：取整到秒会让「点段定位」回跳时被锚点 watcher 拉回 0
+    query.t = String(Math.round(payload.timeMs) / 1000)
     delete query.page
   }
   void router.replace({ query })
@@ -72,7 +73,8 @@ function goBack() {
           <div class="reader__name">{{ doc.title }}</div>
           <div class="reader__sub">
             <span>{{ docTypeLabel(doc.type) }}</span>
-            <span v-if="doc.pageCount">{{ doc.pageCount }} 页</span>
+            <span v-if="doc.type === 'AUDIO' && doc.durationSec">{{ formatDuration(doc.durationSec * 1000) }}</span>
+            <span v-else-if="doc.pageCount">{{ doc.pageCount }} 页</span>
             <span v-if="doc.sizeBytes">{{ formatSize(doc.sizeBytes) }}</span>
             <span v-if="doc.updatedAt">{{ doc.updatedAt }}</span>
           </div>

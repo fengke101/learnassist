@@ -24,14 +24,15 @@ public class RetrievalHit {
 
     private Double score;
 
-    /** 生成展示用锚点：有页码给 p.37，有音频给 12:35 */
+    /** 生成展示用锚点：音频块带真实起始毫秒给 12:35，否则有页码给 p.37 */
     public String anchor() {
+        // 音频优先：音频块的 pageNo 是分段序号（内部用），对外要说的是「录音的第几分几秒」
+        if (audioStartMs != null) {
+            int totalSec = Math.max(0, audioStartMs / 1000);
+            return "%d:%02d".formatted(totalSec / 60, totalSec % 60);
+        }
         if (pageNo != null && pageNo > 0) {
             return "p." + pageNo;
-        }
-        if (audioStartMs != null && audioStartMs > 0) {
-            int totalSec = audioStartMs / 1000;
-            return "%d:%02d".formatted(totalSec / 60, totalSec % 60);
         }
         return "";
     }

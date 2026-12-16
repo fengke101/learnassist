@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { documentApi } from '@/api/modules/document'
 import { formatDuration } from '@/utils/doc'
 import type { TranscriptSegment } from '@/types/models'
 import type { ViewerProps } from './types'
@@ -7,14 +8,23 @@ import type { ViewerProps } from './types'
 const props = defineProps<ViewerProps>()
 const emit = defineEmits<{ (e: 'locate', payload: { timeMs: number }): void }>()
 
-const duration = computed(() => props.content.durationMs ?? 0)
-const waveform = computed(() => props.content.waveform ?? [])
 const segments = computed<TranscriptSegment[]>(() => props.content.transcript ?? [])
 
+/**
+ * 真实音频播放。
+ * 原始文件接口要带 la-token 头，<audio src="/api/..."> 拿不到，所以先用 rawBlob 取成 blob 再播放。
+ */
+let audio: HTMLAudioElement | null = null
+let objectUrl: string | null = null
+
+const loading = ref(false)
+const loadError = ref('')
+/** 真实音频元数据里的时长；内容接口给的 durationMs 兜底 */
+const audioDurationMs = ref(0)
 const currentMs = ref(0)
 const playing = ref(false)
-let timer: number | null = null
 
+const duration = computed(() => audioDurationMs.value || props.content.durationMs || 0)
 const progress = computed(() => (duration.value ? (currentMs.value / duration.value) * 100 : 0))
 
 const activeSegmentId = computed(() => {
@@ -22,43 +32,49 @@ const activeSegmentId = computed(() => {
   return hit?.id ?? null
 })
 
-function stopTimer() {
-  if (timer != null) {
-    window.clearInterval(timer)
-    timer = null
+/** 拿不到真实波形就用静态假峰，保证时间轴始终可点 */
+const FALLBACK_WAVE = Array.from({ length: 48 }, (_, i) => 0.25 + 0.22 * Math.abs(Math.sin(i * 0.7)))
+const decodedWave = ref<number[] | null>(null)
+const waveform = computed<number[]>(() => {
+  const fromContent = props.content.waveform
+  if (fromContent && fromContent.length) return fromContent
+  return decodedWave.value && decodedWave.value.length ? decodedWave.value : FALLBACK_WAVE
+})
+
+function setTime(ms: number) {
+  if (audio) {
+    try {
+      audio.currentTime = Math.max(0, ms / 1000)
+    } catch {
+      /* 元数据还没就绪：loadedmetadata 里会再设一次 */
+    }
   }
 }
 
-function play() {
-  if (!duration.value) return
-  playing.value = true
-  stopTimer()
-  // 说明：暂无真实音频源，这里用定时器推进时间轴来演示交互
-  timer = window.setInterval(() => {
-    currentMs.value = Math.min(duration.value, currentMs.value + 200)
-    if (currentMs.value >= duration.value) pause()
-  }, 200)
-}
-
-function pause() {
-  playing.value = false
-  stopTimer()
+function seek(ms: number) {
+  const limit = duration.value > 0 ? duration.value : ms
+  const v = Math.max(0, Math.min(limit, ms))
+  currentMs.value = v
+  setTime(v)
 }
 
 function toggle() {
-  if (playing.value) pause()
-  else play()
-}
-
-function seek(ms: number) {
-  currentMs.value = Math.max(0, Math.min(duration.value, ms))
+  if (!audio) return
+  if (audio.paused) {
+    void audio.play().catch((e: unknown) => {
+      loadError.value = '无法播放：' + (e instanceof Error ? e.message : String(e))
+    })
+  } else {
+    audio.pause()
+  }
 }
 
 function onWaveClick(e: MouseEvent) {
+  if (!duration.value) return
   const el = e.currentTarget as HTMLElement
   const rect = el.getBoundingClientRect()
-  const ratio = (e.clientX - rect.left) / rect.width
-  const ms = ratio * duration.value
+  const ratio = rect.width ? (e.clientX - rect.left) / rect.width : 0
+  const ms = Math.max(0, Math.min(1, ratio)) * duration.value
   seek(ms)
   emit('locate', { timeMs: ms })
 }
@@ -68,21 +84,123 @@ function jumpToSegment(s: TranscriptSegment) {
   emit('locate', { timeMs: s.startMs })
 }
 
+/** 从音频算一组波形峰值（64 格）；解码失败就保持假峰 */
+async function buildWaveform(blob: Blob) {
+  const Ctx: typeof AudioContext | undefined =
+    window.AudioContext ??
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  if (!Ctx) return
+  const ctx = new Ctx()
+  try {
+    const buf = await ctx.decodeAudioData(await blob.arrayBuffer())
+    const data = buf.getChannelData(0)
+    const bars = 64
+    const step = Math.max(1, Math.floor(data.length / bars))
+    const inner = Math.max(1, Math.floor(step / 64))
+    const peaks: number[] = []
+    for (let i = 0; i < bars; i++) {
+      let peak = 0
+      for (let j = 0; j < step; j += inner) {
+        const v = Math.abs(data[i * step + j] ?? 0)
+        if (v > peak) peak = v
+      }
+      peaks.push(Math.max(0.08, Math.min(1, peak)))
+    }
+    decodedWave.value = peaks
+  } catch {
+    /* 解码不了（格式不支持）就保留假峰，不阻断播放器 */
+  } finally {
+    void ctx.close().catch(() => undefined)
+  }
+}
+
+function disposeAudio() {
+  if (audio) {
+    audio.pause()
+    audio.removeAttribute('src')
+    audio.load()
+    audio = null
+  }
+  if (objectUrl) {
+    URL.revokeObjectURL(objectUrl)
+    objectUrl = null
+  }
+  playing.value = false
+}
+
+async function loadAudio(docId: number) {
+  disposeAudio()
+  decodedWave.value = null
+  audioDurationMs.value = 0
+  currentMs.value = 0
+  loadError.value = ''
+  loading.value = true
+  try {
+    const blob = await documentApi.rawBlob(docId)
+    objectUrl = URL.createObjectURL(blob)
+    const a = new Audio(objectUrl)
+    a.preload = 'metadata'
+    a.addEventListener('loadedmetadata', () => {
+      if (Number.isFinite(a.duration) && a.duration > 0) {
+        audioDurationMs.value = Math.round(a.duration * 1000)
+      }
+      // 首屏带着 ?t= 进来时，时间点要等元数据就绪才设得上
+      const at = props.anchor?.timeMs
+      if (at != null && at >= 0) {
+        currentMs.value = at
+        setTime(at)
+      }
+    })
+    a.addEventListener('timeupdate', () => {
+      currentMs.value = Math.round(a.currentTime * 1000)
+    })
+    a.addEventListener('play', () => {
+      playing.value = true
+    })
+    a.addEventListener('pause', () => {
+      playing.value = false
+    })
+    a.addEventListener('ended', () => {
+      playing.value = false
+      currentMs.value = duration.value
+    })
+    a.addEventListener('error', () => {
+      loadError.value = '音频加载失败，无法播放'
+    })
+    audio = a
+    void buildWaveform(blob)
+  } catch (e) {
+    loadError.value = e instanceof Error ? e.message : '音频加载失败'
+  } finally {
+    loading.value = false
+  }
+}
+
 watch(
-  () => props.anchor?.timeMs,
-  (t) => {
-    if (t != null && t >= 0) seek(t)
+  () => props.content.docId,
+  (id) => {
+    if (id != null && id > 0) void loadAudio(id)
   },
   { immediate: true },
 )
 
-onBeforeUnmount(stopTimer)
+watch(
+  () => props.anchor?.timeMs,
+  (t) => {
+    if (t != null && t >= 0 && Math.abs(t - currentMs.value) >= 1) {
+      currentMs.value = t
+      setTime(t)
+    }
+  },
+)
+
+onBeforeUnmount(disposeAudio)
 </script>
 
 <template>
   <div class="audio">
     <div class="audio__player">
-      <button class="play" :title="playing ? '暂停' : '播放'" @click="toggle">
+      <button class="play" :title="playing ? '暂停' : '播放'" :disabled="loading" @click="toggle">
         <span v-if="!playing">▶</span>
         <span v-else>❚❚</span>
       </button>
@@ -94,14 +212,15 @@ onBeforeUnmount(stopTimer)
             :key="i"
             class="wave__bar"
             :class="{ 'is-past': (i / waveform.length) * 100 <= progress }"
-            :style="{ height: Math.round(v * 100) + '%' }"
+            :style="{ height: Math.max(8, Math.round(v * 100)) + '%' }"
           />
           <i class="wave__cursor" :style="{ left: progress + '%' }" />
         </div>
 
         <div class="audio__time">
           <span>{{ formatDuration(currentMs) }}</span>
-          <span>{{ formatDuration(duration) }}</span>
+          <span v-if="loadError" class="audio__err">{{ loadError }}</span>
+          <span v-else>{{ formatDuration(duration) }}</span>
         </div>
       </div>
     </div>
@@ -300,5 +419,14 @@ onBeforeUnmount(stopTimer)
   &.is-active &__text {
     color: var(--text);
   }
+}
+
+.audio__err {
+  color: var(--red);
+}
+
+.play:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 </style>

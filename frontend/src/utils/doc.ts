@@ -56,6 +56,15 @@ export function statusClass(doc: DocumentItem): string {
 
 /** 元信息：页数或时长 */
 export function docMeta(doc: DocumentItem): string {
+  if (doc.type === 'AUDIO') {
+    if (doc.durationSec != null && doc.durationSec > 0) {
+      return doc.durationSec < 60
+        ? `${Math.round(doc.durationSec)} 秒`
+        : `${Math.round(doc.durationSec / 60)} 分钟`
+    }
+    if (doc.chunkCount != null) return `${doc.chunkCount} 个知识点`
+    return ''
+  }
   if (doc.pageCount != null) return `${doc.pageCount} 页`
   if (doc.durationSec != null) return `${Math.round(doc.durationSec / 60)} 分钟`
   if (doc.chunkCount != null) return `${doc.chunkCount} 个知识块`

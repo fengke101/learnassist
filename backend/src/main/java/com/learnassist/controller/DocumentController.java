@@ -111,8 +111,9 @@ public class DocumentController {
     @Operation(summary = "上传文档")
     @PostMapping(value = "/upload", consumes = "multipart/form-data")
     public ApiResult<DocumentVO> upload(@RequestPart("file") MultipartFile file,
-                                        @RequestParam(required = false) Long courseId) {
-        return ApiResult.ok(ingestService.upload(authService.currentUserId(), file, courseId));
+                                        @RequestParam(required = false) Long courseId,
+                                        @RequestParam(required = false) String transcript) {
+        return ApiResult.ok(ingestService.upload(authService.currentUserId(), file, courseId, transcript));
     }
 
     @Operation(summary = "新建空白文档")

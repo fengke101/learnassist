@@ -125,6 +125,8 @@ export interface CreateDocumentResult {
 export interface UploadOptions {
   /** 上传进度回调，0-100 */
   onProgress?: (percent: number) => void
+  /** 浏览器本地 ASR 的预转写（JSON 字符串：{durationMs, segments:[{startMs,endMs,text}]}） */
+  transcript?: string
 }
 
 /** 学习统计的时间范围 */

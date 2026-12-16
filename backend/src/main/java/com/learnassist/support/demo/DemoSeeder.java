@@ -29,6 +29,7 @@ import com.learnassist.model.entity.ReviewQuestion;
 import com.learnassist.model.entity.ReviewSession;
 import com.learnassist.model.entity.TodoItem;
 import com.learnassist.support.ai.retrieve.ChunkVectorIndexer;
+import com.learnassist.support.doc.AudioTranscriptParser;
 import com.learnassist.support.doc.ChunkSplitter;
 import com.learnassist.support.doc.ConceptExtractor;
 import com.learnassist.support.doc.DocumentParser;
@@ -40,6 +41,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
@@ -68,6 +70,7 @@ public class DemoSeeder {
     static final String DOC_OS_TITLE = "操作系统 · 进程与线程（课堂笔记）";
     static final String DOC_TCP_TITLE = "计算机网络 · TCP 与拥塞控制（复习提纲）";
     static final String DOC_MATH_TITLE = "高等数学 · 极限与连续（速记）";
+    static final String DOC_LECTURE_TITLE = "课堂录音 · 进程与线程（演示讲解）";
 
     private final AppUserMapper userMapper;
     private final DocumentMapper documentMapper;
@@ -88,6 +91,7 @@ public class DemoSeeder {
     private final ChunkSplitter splitter;
     private final ConceptExtractor conceptExtractor;
     private final ChunkVectorIndexer vectorIndexer;
+    private final AudioTranscriptParser transcriptParser;
 
     /** 灌入演示数据。整体在一个事务里：中途失败全部回滚，不会留下半套数据。 */
     @Transactional(rollbackFor = Exception.class)
@@ -98,10 +102,12 @@ public class DemoSeeder {
         Map<String, Document> docs = ensureDocuments(uid);
         Document os = docs.get("PDF");
         Document tcp = docs.get("DOCX");
+        Document lecture = docs.get("AUDIO");
         List<DocumentChunk> osChunks = chunksOf(os.getId());
         List<DocumentChunk> tcpChunks = chunksOf(tcp.getId());
+        List<DocumentChunk> lectureChunks = chunksOf(lecture.getId());
 
-        seedConversations(uid, os, osChunks, tcp, tcpChunks);
+        seedConversations(uid, os, osChunks, tcp, tcpChunks, lecture, lectureChunks);
         seedReviewItems(uid, os, osChunks, tcp, tcpChunks);
         seedHelpHistory(uid);
         seedTodos(uid);
@@ -137,7 +143,7 @@ public class DemoSeeder {
     private Map<String, Document> ensureDocuments(Long uid) {
         List<Document> existing = documentMapper.selectList(Wrappers.<Document>lambdaQuery()
                 .eq(Document::getUserId, uid)
-                .in(Document::getTitle, List.of(DOC_OS_TITLE, DOC_TCP_TITLE, DOC_MATH_TITLE)));
+                .in(Document::getTitle, List.of(DOC_OS_TITLE, DOC_TCP_TITLE, DOC_MATH_TITLE, DOC_LECTURE_TITLE)));
         Map<String, Document> byType = new HashMap<>();
         for (Document d : existing) {
             byType.put(d.getDocType(), d);
@@ -154,6 +160,9 @@ public class DemoSeeder {
         if (!byType.containsKey("MARKDOWN")) {
             byType.put("MARKDOWN", parseAndStore(uid, "demo/demo-math.md", "demo-math.md",
                     DOC_MATH_TITLE, "MARKDOWN", "md"));
+        }
+        if (!byType.containsKey("AUDIO")) {
+            byType.put("AUDIO", storeAudioLecture(uid));
         }
         return byType;
     }
@@ -250,19 +259,31 @@ public class DemoSeeder {
     /* ==================== 对话 ==================== */
 
     private void seedConversations(Long uid, Document os, List<DocumentChunk> osChunks,
-                                   Document tcp, List<DocumentChunk> tcpChunks) {
-        if (conversationMapper.selectCount(Wrappers.<Conversation>lambdaQuery()
+                                   Document tcp, List<DocumentChunk> tcpChunks,
+                                   Document lecture, List<DocumentChunk> lectureChunks) {
+        OffsetDateTime now = OffsetDateTime.now();
+        seedConvProcessSwitch(uid, os, osChunks, now);
+        seedConvTcp(uid, tcp, tcpChunks, now);
+        seedConvTimeSlice(uid, os, osChunks, now);
+        seedConvLecture(uid, lecture, lectureChunks, now);
+    }
+
+    /** 按标题判重：一条会话已存在就跳过它（其余新增的会话照样补上） */
+    private boolean convExists(Long uid, String title) {
+        return conversationMapper.selectCount(Wrappers.<Conversation>lambdaQuery()
                 .eq(Conversation::getUserId, uid)
-                .likeRight(Conversation::getTitle, "演示 · ")) > 0) {
-            log.info("演示对话已存在，跳过");
+                .eq(Conversation::getTitle, title)) > 0;
+    }
+
+    /** 会话一：提示 → 追问 → 直答（L2 → L1），4 天前 */
+    private void seedConvProcessSwitch(Long uid, Document os, List<DocumentChunk> osChunks,
+                                       OffsetDateTime now) {
+        String title = "演示 · 为什么进程切换比线程切换开销大？";
+        if (convExists(uid, title)) {
             return;
         }
-        OffsetDateTime now = OffsetDateTime.now();
-
-        // 会话一：提示 → 追问 → 直答（L2 → L1），4 天前
         OffsetDateTime d1 = now.minusDays(4);
-        Conversation c1 = conversation(uid, "演示 · 为什么进程切换比线程切换开销大？",
-                os.getId(), 4, d1);
+        Conversation c1 = conversation(uid, title, os.getId(), 4, d1);
         msg(c1.getId(), "USER", "为什么进程切换比线程切换开销大？", null, null, d1, null, null);
         Message a1 = msg(c1.getId(), "ASSISTANT",
                 "先别急着看结论：进程切换时，内核要换掉哪一样东西？换掉之后，CPU 里哪些缓存会跟着失效？\n\n"
@@ -287,11 +308,16 @@ public class DemoSeeder {
                 true, null, d1.plusSeconds(14));
         helpEvent(uid, a2.getId(), "L1", "ASKED_FOR_ANSWER", "用户明确追问，直接给完整答案",
                 true, true, u2At.plusSeconds(16));
+    }
 
-        // 会话二：反问引导（L3）→ 追问 → 提示（L2），2 天前
+    /** 会话二：反问引导（L3）→ 追问 → 提示（L2），2 天前 */
+    private void seedConvTcp(Long uid, Document tcp, List<DocumentChunk> tcpChunks, OffsetDateTime now) {
+        String title = "演示 · TCP 为什么是三次握手而不是两次？";
+        if (convExists(uid, title)) {
+            return;
+        }
         OffsetDateTime d2 = now.minusDays(2);
-        Conversation c2 = conversation(uid, "演示 · TCP 为什么是三次握手而不是两次？",
-                tcp.getId(), 4, d2);
+        Conversation c2 = conversation(uid, title, tcp.getId(), 4, d2);
         msg(c2.getId(), "USER", "TCP 为什么是三次握手而不是两次？", null, null, d2, null, null);
         Message a3 = msg(c2.getId(), "ASSISTANT",
                 "如果只有两次握手，服务端在回复确认之后就认为连接建立了。请你想一想："
@@ -314,11 +340,16 @@ public class DemoSeeder {
                 true, null, d2.plusSeconds(12));
         helpEvent(uid, a4.getId(), "L2", "REPEAT_ASK", "追问具体字段，给出关键提示",
                 false, false, u4At.plusSeconds(15));
+    }
 
-        // 会话三：今天的直接提问（L1）
+    /** 会话三：今天的直接提问（L1），引用听课笔记 */
+    private void seedConvTimeSlice(Long uid, Document os, List<DocumentChunk> osChunks, OffsetDateTime now) {
+        String title = "演示 · 时间片轮转的时间片取多大合适？";
+        if (convExists(uid, title)) {
+            return;
+        }
         OffsetDateTime d3 = now.minusHours(3);
-        Conversation c3 = conversation(uid, "演示 · 时间片轮转的时间片取多大合适？",
-                os.getId(), 2, d3);
+        Conversation c3 = conversation(uid, title, os.getId(), 2, d3);
         msg(c3.getId(), "USER", "时间片轮转的时间片取多大合适？", null, null, d3, null, null);
         Message a5 = msg(c3.getId(), "ASSISTANT",
                 "一般取 10 到 100 毫秒。时间片过大，每个进程都能在一个时间片内跑完，轮转就退化成先来先服务（FCFS）；"
@@ -329,6 +360,116 @@ public class DemoSeeder {
         cite(a5.getId(), chunkWith(osChunks, "退化为先来先服务"), 0);
         helpEvent(uid, a5.getId(), "L1", "FALLBACK", "直接提问知识点，给出完整解答",
                 null, null, d3.plusSeconds(15));
+    }
+
+    /** 会话四：课堂录音（音频时间锚点），1 小时前 */
+    private void seedConvLecture(Long uid, Document lecture, List<DocumentChunk> lectureChunks,
+                                 OffsetDateTime now) {
+        String title = "演示 · 课堂录音里怎么解释进程切换的代价？";
+        if (convExists(uid, title)) {
+            return;
+        }
+        OffsetDateTime d4 = now.minusHours(1);
+        Conversation c4 = conversation(uid, title, lecture.getId(), 2, d4);
+        msg(c4.getId(), "USER", "课堂录音里是怎么解释进程切换代价的？", null, null, d4, null, null);
+        Message a6 = msg(c4.getId(), "ASSISTANT",
+                "录音里是这么说的：进程切换必须更换地址空间，页表一换，TLB 随之失效，"
+                        + "这就是进程切换开销更大的原因。\n\n"
+                        + "同一进程中的线程共享地址空间，线程切换不需要更换页表，也不会刷新 TLB。",
+                "L1", "对课堂录音的追问，直接给出要点", d4.plusSeconds(12), 860, 132);
+        cite(a6.getId(), chunkWith(lectureChunks, "TLB 随之失效"), 0);
+        helpEvent(uid, a6.getId(), "L1", "FALLBACK", "对课堂录音的追问，直接给出要点",
+                true, null, d4.plusSeconds(12));
+    }
+
+    /** 与 RetrievalHit.anchor() 同口径：音频块给 m:ss，其余给 p.N */
+    private String anchorOf(DocumentChunk chunk) {
+        if (chunk.getAudioStartMs() != null) {
+            int totalSec = Math.max(0, chunk.getAudioStartMs() / 1000);
+            return "%d:%02d".formatted(totalSec / 60, totalSec % 60);
+        }
+        return chunk.getPageNo() != null ? "p." + chunk.getPageNo() : "";
+    }
+
+    /**
+     * 课堂录音演示文档：TTS 合成的 wav + 由已知讲稿生成的分段毫秒时间戳
+     * （等价于浏览器本地 Whisper 的输出；走 AudioTranscriptParser 这条真实解析路径）。
+     */
+    private Document storeAudioLecture(Long uid) {
+        try {
+            byte[] bytes = readResource("demo/demo-lecture.wav");
+            String transcriptJson = new String(readResource("demo/demo-lecture.transcript.json"),
+                    StandardCharsets.UTF_8);
+
+            String key = uid + "/" + UUID.randomUUID() + ".wav";
+            Path target = storage.resolve(key);
+            Files.createDirectories(target.getParent());
+            Files.write(target, bytes);
+
+            OffsetDateTime now = OffsetDateTime.now();
+            Document doc = new Document();
+            doc.setUserId(uid);
+            doc.setTitle(DOC_LECTURE_TITLE);
+            doc.setDocType("AUDIO");
+            doc.setStatus("PARSING");
+            doc.setProgress(50);
+            doc.setSizeBytes((long) bytes.length);
+            doc.setStorageKey(key);
+            doc.setPreTranscript(transcriptJson);
+            doc.setChunkCount(0);
+            doc.setCreatedAt(now);
+            doc.setUpdatedAt(now);
+            documentMapper.insert(doc);
+
+            AudioTranscriptParser.Transcript transcript = transcriptParser.parse(transcriptJson);
+            DocumentParser.ParsedDocument parsed = transcript.document();
+            List<ChunkSplitter.ChunkDraft> drafts = splitter.split(parsed);
+            for (ChunkSplitter.ChunkDraft d : drafts) {
+                DocumentChunk chunk = new DocumentChunk();
+                chunk.setDocumentId(doc.getId());
+                chunk.setSeq(d.seq());
+                chunk.setContent(d.content());
+                chunk.setPageNo(d.pageNo());
+                chunk.setAudioStartMs(d.startMs());
+                chunk.setAudioEndMs(d.endMs());
+                chunk.setTokenCount(d.tokenCount());
+                chunk.setConcepts(conceptExtractor.extract(d.content()));
+                chunk.setReviewState("APPROVED");
+                chunk.setCreatedAt(now);
+                chunkMapper.insert(chunk);
+            }
+
+            Integer durationSec = transcript.durationMs() != null && transcript.durationMs() > 0
+                    ? (int) Math.ceil(transcript.durationMs() / 1000.0) : null;
+
+            Document patch = new Document();
+            patch.setId(doc.getId());
+            patch.setStatus("READY");
+            patch.setProgress(100);
+            patch.setPageCount(parsed.pages().size());
+            patch.setChunkCount(drafts.size());
+            patch.setDurationSec(durationSec);
+            patch.setUpdatedAt(OffsetDateTime.now());
+            documentMapper.updateById(patch);
+
+            vectorIndexer.indexDocument(doc.getId());
+
+            doc.setStatus("READY");
+            doc.setProgress(100);
+            doc.setPageCount(parsed.pages().size());
+            doc.setChunkCount(drafts.size());
+            doc.setDurationSec(durationSec);
+            log.info("演示文档已解析：{}（{} 段 / {} 秒）", DOC_LECTURE_TITLE, drafts.size(), durationSec);
+            return doc;
+        } catch (Exception e) {
+            throw new IllegalStateException("演示音频灌入失败：" + e.getMessage(), e);
+        }
+    }
+
+    private byte[] readResource(String resource) throws Exception {
+        try (InputStream in = new ClassPathResource(resource).getInputStream()) {
+            return in.readAllBytes();
+        }
     }
 
     private Conversation conversation(Long uid, String title, Long sourceDocId,
@@ -365,7 +506,7 @@ public class DemoSeeder {
         mc.setMessageId(messageId);
         mc.setChunkId(chunk.getId());
         mc.setSeq(seq);
-        mc.setAnchorText(chunk.getPageNo() != null ? "p." + chunk.getPageNo() : "");
+        mc.setAnchorText(anchorOf(chunk));
         citationMapper.insert(mc);
     }
 

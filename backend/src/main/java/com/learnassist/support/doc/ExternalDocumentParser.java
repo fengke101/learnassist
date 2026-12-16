@@ -89,28 +89,61 @@ public abstract class ExternalDocumentParser implements DocumentParser {
             throw new IllegalStateException(kind + " 端点返回的不是合法 JSON：" + abbreviate(body), e);
         }
 
-        JsonNode pagesNode = root == null ? null : root.path("pages");
-        if (pagesNode == null || !pagesNode.isArray()) {
-            throw new IllegalStateException(kind + " 端点返回缺少 pages 数组：" + abbreviate(body));
-        }
-
         List<ParsedPage> pages = new ArrayList<>();
         int total = 0;
-        for (int i = 0; i < pagesNode.size(); i++) {
-            JsonNode pageNode = pagesNode.get(i);
-            int pageNo = pageNode.path("pageNo").asInt(i + 1);
 
-            List<String> paragraphs = new ArrayList<>();
-            for (JsonNode para : pageNode.path("paragraphs")) {
-                String text = para.asText("").trim();
-                if (!text.isEmpty()) {
-                    paragraphs.add(text);
-                    total += text.length();
+        JsonNode pagesNode = root == null ? null : root.path("pages");
+        JsonNode segmentsNode = root == null ? null : root.path("segments");
+
+        if (pagesNode != null && pagesNode.isArray()) {
+            for (int i = 0; i < pagesNode.size(); i++) {
+                JsonNode pageNode = pagesNode.get(i);
+                int pageNo = pageNode.path("pageNo").asInt(i + 1);
+
+                List<String> paragraphs = new ArrayList<>();
+                for (JsonNode para : pageNode.path("paragraphs")) {
+                    String text = para.asText("").trim();
+                    if (!text.isEmpty()) {
+                        paragraphs.add(text);
+                        total += text.length();
+                    }
                 }
+                pages.add(new ParsedPage(pageNo, null, paragraphs,
+                        timeMs(pageNode, "startMs", "start"), timeMs(pageNode, "endMs", "end")));
             }
-            pages.add(new ParsedPage(pageNo, null, paragraphs));
+        } else if (segmentsNode != null && segmentsNode.isArray()) {
+            // ASR 端点也可以直接返回分段：{"segments":[{"start":0.0,"end":1.2,"text":"..."}]}
+            // OpenAI Whisper API 风格的 start/end 是秒；也可写本项目约定的 startMs/endMs（毫秒）。
+            int pageNo = 1;
+            for (JsonNode seg : segmentsNode) {
+                String text = seg.path("text").asText("").trim();
+                if (text.isEmpty()) {
+                    continue;
+                }
+                pages.add(new ParsedPage(pageNo++, null, List.of(text),
+                        timeMs(seg, "startMs", "start"), timeMs(seg, "endMs", "end")));
+                total += text.length();
+            }
+        } else {
+            throw new IllegalStateException(kind + " 端点返回缺少 pages 或 segments 数组：" + abbreviate(body));
         }
         return new ParsedDocument(pages, total);
+    }
+
+    /** 取时间字段：优先毫秒（startMs/endMs），否则按秒（start/end）换算 */
+    private Integer timeMs(JsonNode node, String msKey, String secKey) {
+        if (node == null) {
+            return null;
+        }
+        JsonNode ms = node.get(msKey);
+        if (ms != null && ms.isNumber()) {
+            return (int) Math.round(ms.asDouble());
+        }
+        JsonNode sec = node.get(secKey);
+        if (sec != null && sec.isNumber()) {
+            return (int) Math.round(sec.asDouble() * 1000);
+        }
+        return null;
     }
 
     /** 端点来源：默认是构造时传入的 Supplier；子类可按用户覆盖 */
