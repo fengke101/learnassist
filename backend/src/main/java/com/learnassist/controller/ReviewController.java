@@ -57,8 +57,10 @@ public class ReviewController {
     public ApiResult<Map<String, Object>> answer(@PathVariable Long itemId,
                                                  @RequestBody(required = false) Map<String, Object> body) {
         String chosen = body == null || body.get("chosenKey") == null ? null : String.valueOf(body.get("chosenKey"));
+        String answerText = body == null || body.get("answerText") == null ? null : String.valueOf(body.get("answerText"));
         Long questionId = longVal(body, "questionId");
-        return ApiResult.ok(reviewService.answer(authService.currentUserId(), itemId, chosen, questionId));
+        return ApiResult.ok(reviewService.answer(
+                authService.currentUserId(), itemId, chosen, answerText, questionId));
     }
 
     @Operation(summary = "按课程资料 AI 生成复习题（写入课程题库）")
@@ -70,7 +72,11 @@ public class ReviewController {
             throw new BizException(ErrorCode.PARAM_INVALID, "缺少 courseId：请先选择一门课程");
         }
         Integer count = intVal(body, "count");
-        return ApiResult.ok(reviewService.generate(uid, courseId, count));
+        List<String> types = null;
+        if (body != null && body.get("types") instanceof List<?> raw) {
+            types = raw.stream().map(String::valueOf).toList();
+        }
+        return ApiResult.ok(reviewService.generate(uid, courseId, count, types));
     }
 
     @Operation(summary = "移除一个复习项及其题目")

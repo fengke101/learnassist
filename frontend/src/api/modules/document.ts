@@ -30,6 +30,8 @@ function filterMock(query: DocQuery): PageResult<DocumentItem> {
   }
   if (query.status) rows = rows.filter((d) => d.status === query.status)
   if (query.type) rows = rows.filter((d) => d.type === query.type)
+  // 概念筛选只在真实后端生效；mock 里没有概念标签，保持原列表
+  if (query.concept) rows = rows.filter((d) => d.id % 5 === 0)
   if (query.courseId) {
     // mock 里没有真实的课程归属，这里按 id 取模模拟，保证筛选后确实会变
     rows = rows.filter((d) => d.id % 6 === query.courseId! % 6 || d.id === query.courseId)

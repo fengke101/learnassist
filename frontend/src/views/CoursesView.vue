@@ -7,7 +7,8 @@ import { reviewApi } from '@/api/modules/review'
 import { useLayoutStore } from '@/stores/layout'
 import { errorText, toast } from '@/utils/feedback'
 import { formatTime } from '@/utils/doc'
-import type { Course, CourseDetail } from '@/types/models'
+import { BANK_QUESTION_TYPES, questionTypeLabel } from '@/utils/question'
+import type { Course, CourseDetail, QuestionType } from '@/types/models'
 
 const route = useRoute()
 const router = useRouter()
@@ -26,7 +27,23 @@ const createName = ref('')
 const creating = ref(false)
 
 const genCount = ref(3)
+/** 题库生成可选题型（单选/多选/判断/填空），AI 轮流按这些题型出题 */
+const genTypes = ref<QuestionType[]>(['SINGLE', 'MULTI', 'JUDGE', 'FILL'])
+const GEN_TYPE_OPTIONS = BANK_QUESTION_TYPES
 const generating = ref(false)
+
+function toggleGenType(t: QuestionType) {
+  const at = genTypes.value.indexOf(t)
+  if (at >= 0) {
+    if (genTypes.value.length <= 1) {
+      toast.info('至少保留一种题型')
+      return
+    }
+    genTypes.value.splice(at, 1)
+  } else {
+    genTypes.value.push(t)
+  }
+}
 const attachDocId = ref<number | ''>('')
 const attachConvId = ref<number | ''>('')
 const attaching = ref(false)
@@ -210,9 +227,10 @@ async function onGenerate() {
   }
   generating.value = true
   try {
-    const res = await reviewApi.generate(d.id, genCount.value)
+    const res = await reviewApi.generate(d.id, genCount.value, genTypes.value)
+    const typeText = (res.types ?? genTypes.value).map((t) => questionTypeLabel(t)).join('/')
     toast.success(
-      '已从课程资料生成 ' + res.generated + ' 道新题，写入「' + res.courseName + '」题库' +
+      '已从课程资料生成 ' + res.generated + ' 道新题（' + typeText + '），写入「' + res.courseName + '」题库' +
         (res.failed ? '（' + res.failed + ' 道生成失败）' : ''),
     )
     await loadCourses(d.id)
@@ -255,6 +273,9 @@ onMounted(() => {
         <p class="page-head__sub">课程 = 资料组 + 对话组 + 题库；按课程复习，题目由 AI 根据课程资料生成</p>
       </div>
       <div class="page-head__actions">
+        <RouterLink to="/papers" class="btn">
+          <AppIcon name="card" :size="13" />出卷
+        </RouterLink>
         <RouterLink to="/review" class="btn">
           <AppIcon name="review" :size="13" />去复习
         </RouterLink>
@@ -337,6 +358,7 @@ onMounted(() => {
               <button class="btn btn--primary btn--sm" @click="goReview">
                 <AppIcon name="review" :size="12" />按这门课复习
               </button>
+              <RouterLink :to="'/papers?course=' + detail.id" class="btn btn--sm">出卷</RouterLink>
               <button class="btn btn--sm" @click="onRename">重命名</button>
               <button class="btn btn--sm btn--ghost" @click="onRemoveCourse">删除课程</button>
             </div>
@@ -427,8 +449,22 @@ onMounted(() => {
             <div class="cgen">
               <div class="cgen__main">
                 <span class="cgen__hint">
-                  AI 会从课程资料里挑还没出过题的知识块，现场生成单选题（题目不是固定的，作答时还能「换一题」）。
+                  AI 会从课程资料里挑还没出过题的知识块现场出题（题目不是固定的，作答时还能「换一题」）；支持单选 / 多选 / 判断 / 填空，可多选题型轮流生成。
                 </span>
+                <div class="cgen__types">
+                  <span class="cgen__types-label">题型</span>
+                  <button
+                    v-for="t in GEN_TYPE_OPTIONS"
+                    :key="t.value"
+                    type="button"
+                    class="ctype"
+                    :class="{ 'is-on': genTypes.includes(t.value) }"
+                    :title="t.hint"
+                    @click="toggleGenType(t.value)"
+                  >
+                    {{ t.label }}
+                  </button>
+                </div>
               </div>
               <div class="cgen__ops">
                 <select v-model.number="genCount" class="input cgen__count">
@@ -454,6 +490,7 @@ onMounted(() => {
                     <span class="badge" :class="it.questionReady ? 'badge--ok' : 'badge--wait'">
                       {{ it.questionReady ? '已生成题' : '待首次出题' }}
                     </span>
+                    <span v-if="it.questionType" class="badge badge--plain">{{ questionTypeLabel(it.questionType) }}</span>
                     <span>掌握 {{ it.mastery ?? 0 }}%</span>
                     <span>已复习 {{ it.reviewCount ?? 0 }} 次</span>
                     <span v-if="it.documentTitle">来源《{{ it.documentTitle }}》</span>
@@ -811,6 +848,41 @@ onMounted(() => {
       flex: 1;
       justify-content: center;
     }
+  }
+}
+
+/* ---------- 题库生成：题型多选 chips ---------- */
+.cgen__types {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.cgen__types-label {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ctype {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text-2);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+
+  &.is-on {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-weight: 650;
   }
 }
 </style>

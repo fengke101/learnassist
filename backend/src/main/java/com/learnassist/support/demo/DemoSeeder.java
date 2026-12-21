@@ -617,6 +617,7 @@ public class DemoSeeder {
                                     String explanation, String[] options) {
         ReviewQuestion q = new ReviewQuestion();
         q.setReviewItemId(itemId);
+        q.setType("SINGLE");
         q.setStem(stem);
         q.setCorrectKey(correctKey);
         q.setExplanation(explanation);

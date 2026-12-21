@@ -17,6 +17,8 @@ export interface GenerateReviewResult {
   courseName: string
   generated: number
   failed: number
+  /** 本次实际轮流出题的题型列表 */
+  types?: string[]
   itemIds: number[]
 }
 
@@ -70,8 +72,16 @@ export const reviewApi = {
     })
   },
 
-  /** 提交答案，后端判定并返回解析；questionId 指定按展示的那道题判分 */
-  answer(itemId: number, chosenKey: string, questionId?: number | null): Promise<AnswerResult> {
+  /**
+   * 提交答案，后端判定并返回解析；questionId 指定按展示的那道题判分。
+   * 选择题/判断题/多选题传 chosenKey（多选为升序字母串，如 ABD）；填空题传 answerText。
+   */
+  answer(
+    itemId: number,
+    chosenKey: string | null,
+    answerText?: string | null,
+    questionId?: number | null,
+  ): Promise<AnswerResult> {
     return pick<AnswerResult>({
       mock: () => {
         const q = MOCK_QUESTIONS[itemId]
@@ -89,15 +99,19 @@ export const reviewApi = {
       },
       api: () =>
         http.post<AnswerResult>(`/api/review/items/${itemId}/answer`, {
-          chosenKey,
+          chosenKey: chosenKey ?? null,
+          answerText: answerText ?? null,
           questionId: questionId ?? null,
         }),
       delay: 320,
     })
   },
 
-  /** 按课程资料 AI 生成复习题（写入课程题库） */
-  generate(courseId: number, count = 3): Promise<GenerateReviewResult> {
+  /**
+   * 按课程资料 AI 生成复习题（写入课程题库）。
+   * types 为空时后端默认四种客观题混合（单选/多选/判断/填空）；可指定其中若干种。
+   */
+  generate(courseId: number, count = 3, types?: string[]): Promise<GenerateReviewResult> {
     return pick<GenerateReviewResult>({
       mock: () => ({
         courseId,
@@ -110,7 +124,11 @@ export const reviewApi = {
         throw new Error('后端尚未就绪，无法生成复习题')
       },
       api: () =>
-        http.post<GenerateReviewResult>('/api/review/generate', { courseId, count }, { timeout: 120_000 }),
+        http.post<GenerateReviewResult>(
+          '/api/review/generate',
+          types && types.length ? { courseId, count, types } : { courseId, count },
+          { timeout: 120_000 },
+        ),
       delay: 800,
     })
   },

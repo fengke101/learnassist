@@ -139,6 +139,7 @@ public class CreateQuizTool implements AgentTool {
 
             ReviewQuestion q = new ReviewQuestion();
             q.setReviewItemId(item.getId());
+            q.setType("SINGLE");
             q.setStem(g.stem());
             q.setCorrectKey(g.correctKey());
             q.setExplanation(g.explanation());

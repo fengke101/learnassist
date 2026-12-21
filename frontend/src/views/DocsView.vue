@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { documentApi } from '@/api/modules/document'
+import { conceptApi, type ConceptStat } from '@/api/modules/concept'
 import { asrModeApi, ocrModeApi } from '@/api/modules/misc'
 import { transcribeAudio } from '@/utils/localAsr'
 import { ocrImage } from '@/utils/localOcr'
@@ -60,8 +61,13 @@ function pickTab(label: string) {
   setQuery({ type: tab?.type })
 }
 
-/* ---------------- 课程与状态 ---------------- */
+/* ---------------- 课程 / 概念 / 状态 ---------------- */
 const { data: courses } = useAsync<Course[]>(() => documentApi.courses(), [])
+/** 概念列表：用于“按概念筛选”的下拉（来自知识块概念标签统计） */
+const { data: concepts, reload: reloadConcepts } = useAsync<ConceptStat[]>(
+  () => conceptApi.list(160),
+  [],
+)
 
 const STATUS_OPTIONS: { value: DocStatus; label: string }[] = [
   { value: 'READY', label: '就绪' },
@@ -213,6 +219,8 @@ async function pollParse(docId: number) {
       const d = await documentApi.get(docId)
       if (d.status === 'READY') {
         toast.success(`解析完成，切出 ${d.chunkCount ?? 0} 个知识块`)
+        // 新资料解析完会抽出概念标签，概念筛选下拉跟着刷新
+        void reloadConcepts()
         return
       }
       if (d.status === 'FAILED') {
@@ -389,6 +397,21 @@ function resetAll() {
       >
         <option value="">全部课程</option>
         <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.name }}（{{ c.docCount }}）</option>
+      </select>
+
+      <select
+        class="sel"
+        :value="query.concept ?? ''"
+        title="按概念筛选：列出知识块里出现该概念的文档"
+        @change="setQuery({ concept: ($event.target as HTMLSelectElement).value || undefined })"
+      >
+        <option value="">全部概念</option>
+        <option v-if="query.concept && !concepts.some((c) => c.concept === query.concept)" :value="query.concept">
+          {{ query.concept }}
+        </option>
+        <option v-for="c in concepts" :key="c.concept" :value="c.concept">
+          {{ c.concept }}（{{ c.docCount }} 份）
+        </option>
       </select>
 
       <select

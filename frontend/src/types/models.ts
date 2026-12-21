@@ -86,6 +86,8 @@ export interface CourseReviewItemRef {
   chunkId?: number | null
   /** 是否已有 AI 按资料生成的题目 */
   questionReady?: boolean
+  /** 最新一道题的题型（没有题时为 null） */
+  questionType?: QuestionType | null
 }
 
 /** 课程详情：资料组 + 对话组 + 题库 + 可添加的候选 */
@@ -105,6 +107,8 @@ export type DocSortKey = 'updated' | 'name' | 'size'
 export interface DocQuery {
   keyword?: string
   courseId?: number
+  /** 概念筛选：知识块概念标签里包含该概念的文档 */
+  concept?: string
   status?: DocStatus
   type?: DocType
   sort?: DocSortKey
@@ -203,6 +207,8 @@ export interface ReviewItem {
   /** 是否已有 AI 生成的题目（false=首次作答时现场生成） */
   questionReady?: boolean
   dueNow?: boolean
+  /** 最新一道题的题型（单选/多选/判断/填空） */
+  questionType?: QuestionType | null
 }
 
 /** 待复习列表的排序方式 */
@@ -517,17 +523,28 @@ export interface ReviewOption {
   text: string
 }
 
+/** 题型：单选 / 多选 / 判断 / 填空 / 简答（简答只出现在试卷） */
+export type QuestionType = 'SINGLE' | 'MULTI' | 'JUDGE' | 'FILL' | 'SHORT'
+
 export interface ReviewQuestion {
   id: number
   /** 对应的知识点 id，与 ReviewItem.id 对应 */
   itemId: number
+  /** 题型（旧接口可能没有，按单选处理） */
+  type?: QuestionType
   stem: string
+  /** 单选/多选/判断有选项；填空/简答为空数组 */
   options: ReviewOption[]
 }
 
 export interface AnswerResult {
   correct: boolean
-  correctKey: string
+  /** 选择题/判断题/多选题的正确答案（多选为升序字母串；填空题为 null） */
+  correctKey?: string | null
+  /** 填空/简答的参考答案 */
+  referenceAnswer?: string | null
+  /** 题型 */
+  type?: QuestionType
   explanation: string
   /** 本次作答后该知识点的掌握度 */
   mastery?: number
@@ -535,6 +552,46 @@ export interface AnswerResult {
   questionId?: number
   /** 本次作答前系统给到的帮助等级 */
   helpLevel?: HelpLevel
+}
+
+/* ==================== 出卷 / 试卷 ==================== */
+
+export interface ExamPaperSummary {
+  id: number
+  title: string
+  courseId?: number | null
+  courseName?: string | null
+  referenceTitle?: string | null
+  questionCount?: number
+  totalScore?: number
+  durationMinutes?: number
+  createdAt?: string
+}
+
+export interface ExamPaperQuestion {
+  type?: QuestionType
+  stem: string
+  options?: { key: string; text: string }[]
+  /** 参考答案：选择题为字母串，填空/简答为文本 */
+  answer?: string
+  explanation?: string
+  score?: number
+}
+
+export interface ExamPaperSection {
+  type?: QuestionType
+  label?: string
+  score?: number
+  questions: ExamPaperQuestion[]
+}
+
+export interface ExamPaperDetail extends ExamPaperSummary {
+  blueprint?: Record<string, unknown>
+  paperJson?: { sections?: ExamPaperSection[] }
+  /** 试卷正文 Markdown（不含答案） */
+  content: string
+  /** 参考答案与解析 Markdown */
+  answerContent: string
 }
 
 /** 阅读器定位参数 */

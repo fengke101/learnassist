@@ -9,6 +9,7 @@ import SidebarReader from './sidebar/SidebarReader.vue'
 import SidebarHelp from './sidebar/SidebarHelp.vue'
 import SidebarProfile from './sidebar/SidebarProfile.vue'
 import SidebarReview from './sidebar/SidebarReview.vue'
+import SidebarPapers from './sidebar/SidebarPapers.vue'
 import SidebarStats from './sidebar/SidebarStats.vue'
 import SidebarSettings from './sidebar/SidebarSettings.vue'
 import SidebarBlank from './sidebar/SidebarBlank.vue'
@@ -34,6 +35,8 @@ const panel = computed(() => {
       return SidebarChat
     case 'review':
       return SidebarReview
+    case 'papers':
+      return SidebarPapers
     case 'stats':
       return SidebarStats
     case 'settings':

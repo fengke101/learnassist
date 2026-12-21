@@ -23,6 +23,7 @@ import com.learnassist.model.entity.ReviewQuestion;
 import com.learnassist.model.entity.ReviewSession;
 import com.learnassist.service.ReviewService;
 import com.learnassist.support.ai.generate.QuestionGenerator;
+import com.learnassist.support.ai.generate.QuestionTypes;
 import com.learnassist.support.llm.ChatEndpointProvider;
 import com.learnassist.support.llm.ResolvedEndpoint;
 import lombok.RequiredArgsConstructor;
@@ -33,7 +34,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -109,7 +113,18 @@ public class ReviewServiceImpl implements ReviewService {
                 .collect(Collectors.toMap(Document::getId, d -> d.getTitle() == null ? "" : d.getTitle(), (a, b) -> a));
 
         List<Long> itemIds = items.stream().map(ReviewItem::getId).toList();
-        Set<Long> ready = readyItemIds(itemIds);
+        // 每个知识点最新一道题（用于显示题型）& 是否已有模型生成的题
+        List<ReviewQuestion> qs = questionMapper.selectList(Wrappers.<ReviewQuestion>lambdaQuery()
+                .in(ReviewQuestion::getReviewItemId, itemIds)
+                .orderByDesc(ReviewQuestion::getId));
+        Map<Long, ReviewQuestion> latestQ = new HashMap<>();
+        Set<Long> ready = new HashSet<>();
+        for (ReviewQuestion one : qs) {
+            latestQ.putIfAbsent(one.getReviewItemId(), one);
+            if (ORIGIN_GENERATED.equalsIgnoreCase(one.getOrigin())) {
+                ready.add(one.getReviewItemId());
+            }
+        }
         OffsetDateTime now = OffsetDateTime.now();
 
         List<Map<String, Object>> out = new ArrayList<>(items.size());
@@ -128,6 +143,8 @@ public class ReviewServiceImpl implements ReviewService {
             m.put("documentTitle", it.getDocumentId() == null ? null : docTitles.get(it.getDocumentId()));
             m.put("chunkId", it.getChunkId());
             m.put("questionReady", ready.contains(it.getId()));
+            ReviewQuestion lq = latestQ.get(it.getId());
+            m.put("questionType", lq == null ? null : normalizeBankType(lq.getType()));
             out.add(m);
         }
         return out;
@@ -183,14 +200,17 @@ public class ReviewServiceImpl implements ReviewService {
         }
         Document doc = chunk.getDocumentId() == null ? null : documentMapper.selectById(chunk.getDocumentId());
         Course course = item.getCourseId() == null ? null : courseMapper.selectById(item.getCourseId());
+        // 保持当前题型（单选换单选、多选换多选…）；默认单选
+        ReviewQuestion prev = latestQuestion(itemId);
+        String type = prev == null ? QuestionTypes.SINGLE : normalizeBankType(prev.getType());
         // 带上已有题干让模型换一个考查角度，避免「换一题」换出一模一样的题
         QuestionGenerator.GeneratedQuestion g = questionGenerator.generate(
-                avoidPrompt(itemId) + buildFocus(course, doc, chunk), ep);
+                avoidPrompt(itemId) + buildFocus(course, doc, chunk), ep, type);
         if (g == null) {
             throw new BizException(ErrorCode.UPSTREAM_TIMEOUT, "题目生成失败，可以稍后重试或换一个模型");
         }
         ReviewQuestion q = saveGeneratedQuestion(item, g);
-        log.info("复习项 #{} 换题成功，新题 #{}", itemId, q.getId());
+        log.info("复习项 #{} 换题成功（{}），新题 #{}", itemId, type, q.getId());
         return toQuestionVO(q, item);
     }
 
@@ -198,7 +218,8 @@ public class ReviewServiceImpl implements ReviewService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public Map<String, Object> answer(Long userId, Long itemId, String chosenKey, Long questionId) {
+    public Map<String, Object> answer(Long userId, Long itemId, String chosenKey, String answerText,
+                                      Long questionId) {
         ReviewItem item = getOwned(userId, itemId);
 
         ReviewQuestion q;
@@ -221,7 +242,19 @@ public class ReviewServiceImpl implements ReviewService {
             }
         }
 
-        boolean correct = q.getCorrectKey() != null && q.getCorrectKey().equalsIgnoreCase(chosenKey);
+        // 按题型判分：单选/判断比字母，多选比升序字母串，填空比参考答案（支持 | 分隔的多种写法）
+        String type = normalizeQuestionType(q.getType());
+        boolean correct;
+        if (QuestionTypes.MULTI.equals(type)) {
+            String chosen = QuestionTypes.normalizeKeys(chosenKey);
+            String right = QuestionTypes.normalizeKeys(q.getCorrectKey());
+            correct = !chosen.isEmpty() && chosen.equals(right);
+        } else if (QuestionTypes.FILL.equals(type) || QuestionTypes.SHORT.equals(type)) {
+            correct = QuestionTypes.gradeFill(answerText, q.getAnswerText());
+        } else {
+            correct = q.getCorrectKey() != null && chosenKey != null
+                    && q.getCorrectKey().trim().equalsIgnoreCase(chosenKey.trim());
+        }
 
         // 掌握度：答对 +12，答错 -8，夹在 0~100
         int before = item.getMastery() == null ? 0 : item.getMastery();
@@ -238,10 +271,12 @@ public class ReviewServiceImpl implements ReviewService {
 
         ReviewSession session = getOrCreateSession(userId);
 
+        boolean textAnswer = QuestionTypes.FILL.equals(type) || QuestionTypes.SHORT.equals(type);
         ReviewAnswer ans = new ReviewAnswer();
         ans.setSessionId(session.getId());
         ans.setQuestionId(q.getId());
-        ans.setChosenKey(chosenKey);
+        ans.setChosenKey(textAnswer ? null : (chosenKey == null ? null : chosenKey.trim()));
+        ans.setAnswerText(textAnswer ? answerText : null);
         ans.setCorrect(correct);
         ans.setSkipped(false);
         ans.setUsedHint(false);
@@ -260,7 +295,9 @@ public class ReviewServiceImpl implements ReviewService {
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("correct", correct);
+        out.put("type", type);
         out.put("correctKey", q.getCorrectKey());
+        out.put("referenceAnswer", q.getAnswerText());
         out.put("explanation", q.getExplanation());
         out.put("mastery", after);
         out.put("questionId", q.getId());
@@ -305,9 +342,23 @@ public class ReviewServiceImpl implements ReviewService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public Map<String, Object> generate(Long userId, Long courseId, Integer count) {
+    public Map<String, Object> generate(Long userId, Long courseId, Integer count, List<String> types) {
         Course course = getOwnedCourse(userId, courseId);
         int n = count == null || count <= 0 ? 3 : Math.min(count, MAX_GENERATE);
+        // 题型：只用题库支持的客观题（单选/多选/判断/填空）；不传则四种混合
+        LinkedHashSet<String> pickedTypes = new LinkedHashSet<>();
+        if (types != null) {
+            for (String raw : types) {
+                String t = QuestionTypes.normalize(raw);
+                if (t != null && QuestionTypes.BANK_TYPES.contains(t)) {
+                    pickedTypes.add(t);
+                }
+            }
+        }
+        if (pickedTypes.isEmpty()) {
+            pickedTypes.addAll(QuestionTypes.BANK_TYPES);
+        }
+        List<String> typeList = new ArrayList<>(pickedTypes);
 
         List<Document> docs = documentMapper.selectList(Wrappers.<Document>lambdaQuery()
                 .eq(Document::getUserId, userId)
@@ -356,11 +407,12 @@ public class ReviewServiceImpl implements ReviewService {
         for (int i = 0; i < n; i++) {
             DocumentChunk chunk = chunks.get(i % chunks.size());
             Document doc = docById.get(chunk.getDocumentId());
+            String type = typeList.get(i % typeList.size());
             QuestionGenerator.GeneratedQuestion g = null;
             try {
-                g = questionGenerator.generate(buildFocus(course, doc, chunk), ep);
+                g = questionGenerator.generate(buildFocus(course, doc, chunk) + "\n\n题型要求：" + QuestionTypes.sectionTitle(type), ep, type);
             } catch (Exception e) {
-                log.warn("课程 #{} 生成题目异常：{}", courseId, e.getMessage());
+                log.warn("课程 #{} 生成题目异常（{}）：{}", courseId, type, e.getMessage());
             }
             if (g == null) {
                 failed++;
@@ -402,9 +454,10 @@ public class ReviewServiceImpl implements ReviewService {
         out.put("courseName", course.getName());
         out.put("generated", generated);
         out.put("failed", failed);
+        out.put("types", typeList);
         out.put("itemIds", itemIds);
-        log.info("课程 #{}《{}》AI 生成复习题 {} 道（失败 {}），题库新增项 {}", courseId, course.getName(),
-                generated, failed, itemIds);
+        log.info("课程 #{}《{}》AI 生成复习题 {} 道（失败 {}，题型 {}），题库新增项 {}", courseId, course.getName(),
+                generated, failed, typeList, itemIds);
         return out;
     }
 
@@ -435,14 +488,29 @@ public class ReviewServiceImpl implements ReviewService {
                 .last("limit 1"));
     }
 
-    private Set<Long> readyItemIds(List<Long> itemIds) {
-        if (itemIds == null || itemIds.isEmpty()) {
-            return Set.of();
+    /** 该知识点最新一道题（不分来源：生成题/旧固定题） */
+    private ReviewQuestion latestQuestion(Long itemId) {
+        return questionMapper.selectOne(Wrappers.<ReviewQuestion>lambdaQuery()
+                .eq(ReviewQuestion::getReviewItemId, itemId)
+                .orderByDesc(ReviewQuestion::getId)
+                .last("limit 1"));
+    }
+
+    private static String normalizeQuestionType(String raw) {
+        String t = QuestionTypes.normalize(raw);
+        if (t == null || !QuestionTypes.BANK_TYPES.contains(t)) {
+            return QuestionTypes.SINGLE;
         }
-        return questionMapper.selectList(Wrappers.<ReviewQuestion>lambdaQuery()
-                        .in(ReviewQuestion::getReviewItemId, itemIds)
-                        .eq(ReviewQuestion::getOrigin, ORIGIN_GENERATED))
-                .stream().map(ReviewQuestion::getReviewItemId).collect(Collectors.toSet());
+        return t;
+    }
+
+    /** 复习题库/换一题只用客观题（单选/多选/判断/填空） */
+    private static String normalizeBankType(String raw) {
+        String t = QuestionTypes.normalize(raw);
+        if (t == null || !QuestionTypes.BANK_TYPES.contains(t)) {
+            return QuestionTypes.SINGLE;
+        }
+        return t;
     }
 
     /**
@@ -463,9 +531,12 @@ public class ReviewServiceImpl implements ReviewService {
         }
         Document doc = chunk.getDocumentId() == null ? null : documentMapper.selectById(chunk.getDocumentId());
         Course course = item.getCourseId() == null ? null : courseMapper.selectById(item.getCourseId());
+        // 旧固定题是单选就仍生成单选；新知识点默认单选
+        ReviewQuestion prev = latestQuestion(item.getId());
+        String type = prev == null ? QuestionTypes.SINGLE : normalizeBankType(prev.getType());
         // 旧固定题还在时也告诉模型换个角度，生成的新题尽量不与旧题重复
         QuestionGenerator.GeneratedQuestion g = questionGenerator.generate(
-                avoidPrompt(item.getId()) + buildFocus(course, doc, chunk), ep);
+                avoidPrompt(item.getId()) + buildFocus(course, doc, chunk), ep, type);
         if (g == null) {
             return null;
         }
@@ -477,14 +548,16 @@ public class ReviewServiceImpl implements ReviewService {
     private ReviewQuestion saveGeneratedQuestion(ReviewItem item, QuestionGenerator.GeneratedQuestion g) {
         ReviewQuestion q = new ReviewQuestion();
         q.setReviewItemId(item.getId());
+        q.setType(normalizeQuestionType(g.type()));
         q.setStem(g.stem());
         q.setCorrectKey(g.correctKey());
+        q.setAnswerText(g.answerText());
         q.setExplanation(g.explanation());
         q.setOrigin(ORIGIN_GENERATED);
         q.setCreatedAt(OffsetDateTime.now());
         questionMapper.insert(q);
         int seq = 1;
-        for (var o : g.options()) {
+        for (var o : g.options() == null ? List.<QuestionGenerator.GeneratedQuestion.Option>of() : g.options()) {
             ReviewOption opt = new ReviewOption();
             opt.setQuestionId(q.getId());
             opt.setOptionKey(o.key());
@@ -509,9 +582,11 @@ public class ReviewServiceImpl implements ReviewService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("id", q.getId());
         out.put("itemId", item.getId());
+        out.put("type", normalizeQuestionType(q.getType()));
         out.put("stem", q.getStem());
+        // 填空题/简答题没有选项（返回空数组，前端按题型渲染输入框）
         out.put("options", opts);
-        // 注意：不返回 correctKey，判题在后端做
+        // 注意：不返回 correctKey/answerText，判题在后端做
         return out;
     }
 

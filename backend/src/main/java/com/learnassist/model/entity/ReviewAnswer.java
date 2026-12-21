@@ -27,5 +27,8 @@ public class ReviewAnswer {
 
     private Boolean usedHint;
 
+    /** 文本作答（填空题）的原始输入；选择题/多选题的字母串在 chosenKey */
+    private String answerText;
+
     private OffsetDateTime answeredAt;
 }

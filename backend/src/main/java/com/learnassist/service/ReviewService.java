@@ -17,14 +17,20 @@ public interface ReviewService {
     /** 换一题：根据关联资料重新生成一道单选题 */
     Map<String, Object> regenerateQuestion(Long userId, Long itemId);
 
-    /** 提交答案（带 questionId 时按那道题判定），返回判定与解析并更新掌握度 */
-    Map<String, Object> answer(Long userId, Long itemId, String chosenKey, Long questionId);
+    /**
+     * 提交答案（带 questionId 时按那道题判定），返回判定与解析并更新掌握度。
+     * 选择题/判断题/多选题传 chosenKey（多选为字母串如 ABD）；填空题传 answerText。
+     */
+    Map<String, Object> answer(Long userId, Long itemId, String chosenKey, String answerText, Long questionId);
 
     /** 开一轮复习，返回本次要做的 itemId 列表 */
     Map<String, Object> start(Long userId, List<Long> itemIds);
 
-    /** 按课程资料 AI 生成复习题（写入课程题库） */
-    Map<String, Object> generate(Long userId, Long courseId, Integer count);
+    /**
+     * 按课程资料 AI 生成复习题（写入课程题库）。
+     * types 为希望生成的题型列表（单选/多选/判断/填空，轮流出题）；为空则默认四种混合。
+     */
+    Map<String, Object> generate(Long userId, Long courseId, Integer count, List<String> types);
 
     /** 移除一个复习项及其题目（课程题库管理/清理用） */
     void removeItem(Long userId, Long itemId);

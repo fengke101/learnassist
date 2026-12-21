@@ -18,6 +18,7 @@ export function useDocFilters() {
   const query = computed<DocQuery>(() => ({
     type: qs('type') as DocType | undefined,
     courseId: qs('course') ? Number(qs('course')) : undefined,
+    concept: qs('concept'),
     status: qs('status') as DocStatus | undefined,
     keyword: qs('q'),
     sort: (qs('sort') as DocSortKey) || 'updated',
@@ -48,16 +49,23 @@ export function useDocFilters() {
       !!query.value.keyword ||
       !!query.value.type ||
       !!query.value.courseId ||
+      !!query.value.concept ||
       !!query.value.status,
   )
 
   /** 当前是否处在某个具体筛选下，用于侧栏高亮 */
-  function isActive(patch: { type?: DocType; courseId?: number; status?: DocStatus }) {
+  function isActive(patch: { type?: DocType; courseId?: number; status?: DocStatus; concept?: string }) {
     if (patch.type !== undefined && query.value.type !== patch.type) return false
     if (patch.courseId !== undefined && query.value.courseId !== patch.courseId) return false
     if (patch.status !== undefined && query.value.status !== patch.status) return false
-    if (patch.type === undefined && patch.courseId === undefined && patch.status === undefined) {
-      return !query.value.type && !query.value.courseId && !query.value.status
+    if (patch.concept !== undefined && query.value.concept !== patch.concept) return false
+    if (
+      patch.type === undefined &&
+      patch.courseId === undefined &&
+      patch.status === undefined &&
+      patch.concept === undefined
+    ) {
+      return !query.value.type && !query.value.courseId && !query.value.status && !query.value.concept
     }
     return true
   }

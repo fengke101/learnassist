@@ -6,7 +6,8 @@ import { reviewApi } from '@/api/modules/review'
 import { courseApi } from '@/api/modules/course'
 import { useLayoutStore } from '@/stores/layout'
 import { errorText, toast } from '@/utils/feedback'
-import type { AnswerResult, Course, ReviewItem, ReviewQuestion } from '@/types/models'
+import { normalizeQuestionType, questionTypeLabel } from '@/utils/question'
+import type { AnswerResult, Course, QuestionType, ReviewItem, ReviewQuestion } from '@/types/models'
 
 const layout = useLayoutStore()
 const route = useRoute()
@@ -103,6 +104,10 @@ const phase = ref<Phase>('idle')
 const index = ref(0)
 const question = ref<ReviewQuestion | null>(null)
 const selectedKey = ref('')
+/** 多选题已选选项（有序按点击；提交时排序成字母串） */
+const selectedKeys = ref<string[]>([])
+/** 填空题输入 */
+const fillAnswer = ref('')
 const result = ref<AnswerResult | null>(null)
 const submitting = ref(false)
 const regenerating = ref(false)
@@ -118,6 +123,26 @@ const records = ref<Record[]>([])
 const total = computed(() => queue.value.length)
 const currentItem = computed<ReviewItem | null>(() => queue.value[index.value] ?? null)
 const progress = computed(() => (total.value ? Math.round((index.value / total.value) * 100) : 0))
+
+/* ---------------- 题型（单选/多选/判断/填空） ---------------- */
+const qType = computed<QuestionType>(() => normalizeQuestionType(question.value?.type))
+const isMulti = computed(() => qType.value === 'MULTI')
+const isFill = computed(() => qType.value === 'FILL')
+const qTypeText = computed(() => questionTypeLabel(question.value?.type ?? currentItem.value?.questionType))
+const correctKeyList = computed(() => (result.value?.correctKey ?? '').split('').filter(Boolean))
+const canSubmit = computed(() => {
+  if (!question.value) return false
+  if (isFill.value) return fillAnswer.value.trim().length > 0
+  if (isMulti.value) return selectedKeys.value.length > 0
+  return !!selectedKey.value
+})
+/** 反馈里显示的正确答案：判断题转成 正确/错误，填空题显示参考答案 */
+const correctAnswerText = computed(() => {
+  if (!result.value) return ''
+  if (isFill.value) return result.value.referenceAnswer || result.value.correctKey || ''
+  if (qType.value === 'JUDGE') return result.value.correctKey === 'A' ? '正确' : '错误'
+  return result.value.correctKey ?? ''
+})
 
 const answeredCount = computed(() => records.value.length)
 const correctCount = computed(() => records.value.filter((r) => r.correct).length)
@@ -135,6 +160,8 @@ async function loadQuestion(i: number) {
   phase.value = 'loading'
   question.value = null
   selectedKey.value = ''
+  selectedKeys.value = []
+  fillAnswer.value = ''
   result.value = null
   try {
     question.value = await reviewApi.question(item.id)
@@ -154,25 +181,41 @@ function startReview() {
 
 function pick(key: string) {
   if (phase.value !== 'answering') return
-  selectedKey.value = key
+  if (isMulti.value) {
+    const at = selectedKeys.value.indexOf(key)
+    if (at >= 0) selectedKeys.value.splice(at, 1)
+    else selectedKeys.value.push(key)
+  } else {
+    selectedKey.value = key
+  }
 }
 
 async function submit() {
-  if (!question.value || !selectedKey.value || submitting.value) return
+  if (!question.value || !canSubmit.value || submitting.value) return
   submitting.value = true
   try {
+    const itemId = question.value.itemId
+    let chosenKey: string | null = null
+    let answerText: string | null = null
+    let display = ''
+    if (isFill.value) {
+      answerText = fillAnswer.value.trim()
+      display = answerText
+    } else if (isMulti.value) {
+      chosenKey = [...selectedKeys.value].sort().join('')
+      display = chosenKey
+    } else {
+      chosenKey = selectedKey.value
+      display = chosenKey
+    }
     // 带上实际展示的题目 id：老题/新生成题并存时按这道题判分
-    const res = await reviewApi.answer(
-      question.value.itemId,
-      selectedKey.value,
-      question.value.id,
-    )
+    const res = await reviewApi.answer(itemId, chosenKey, answerText, question.value.id)
     result.value = res
     records.value.push({
-      itemId: question.value.itemId,
+      itemId,
       name: currentItem.value?.name ?? '',
       correct: res.correct,
-      chosen: selectedKey.value,
+      chosen: display,
     })
     phase.value = 'feedback'
   } catch (e) {
@@ -192,6 +235,8 @@ async function changeQuestion() {
     if (currentItem.value?.id === item.id && phase.value === 'answering') {
       question.value = fresh
       selectedKey.value = ''
+      selectedKeys.value = []
+      fillAnswer.value = ''
       toast.success('已按资料换了一道新题')
     }
   } catch (e) {
@@ -216,14 +261,24 @@ function backToQueue() {
   question.value = null
   result.value = null
   selectedKey.value = ''
+  selectedKeys.value = []
+  fillAnswer.value = ''
   void Promise.all([loadCourses(), reloadQueue()])
 }
 
+function optionSelected(key: string) {
+  return isMulti.value ? selectedKeys.value.includes(key) : selectedKey.value === key
+}
+
+function optionIsCorrect(key: string) {
+  return correctKeyList.value.includes(key)
+}
+
 const optionClass = (key: string) => {
-  if (phase.value === 'answering') return { 'is-picked': selectedKey.value === key }
+  if (phase.value === 'answering') return { 'is-picked': optionSelected(key) }
   if (phase.value !== 'feedback' || !result.value) return {}
-  if (key === result.value.correctKey) return { 'is-correct': true }
-  if (key === selectedKey.value) return { 'is-wrong': true }
+  if (optionIsCorrect(key)) return { 'is-correct': true }
+  if (optionSelected(key)) return { 'is-wrong': true }
   return {}
 }
 
@@ -262,6 +317,7 @@ onMounted(() => {
         </template>
         <template v-else>
           <RouterLink to="/courses" class="btn">课程管理</RouterLink>
+          <RouterLink to="/papers" class="btn">出卷</RouterLink>
           <button
             class="btn"
             :disabled="generating || selectedCourseId == null"
@@ -315,7 +371,7 @@ onMounted(() => {
     <!-- 进度 -->
     <div v-if="phase !== 'idle'" class="progress-block">
       <div class="progress-block__row">
-        <span>第 {{ Math.min(index, total) }} / {{ total }} 个知识点</span>
+        <span>第 {{ Math.min(index + 1, total) }} / {{ total }} 个知识点</span>
         <span>已完成 {{ answeredCount }} 个 · 独立完成率 {{ independentRate }}%</span>
       </div>
       <div class="pbar"><i :style="{ width: progress + '%' }" /></div>
@@ -384,6 +440,7 @@ onMounted(() => {
                 <div class="queue-row__meta">
                   <span v-if="r.courseName" class="badge badge--ok">{{ r.courseName }}</span>
                   <span v-else class="badge badge--wait">未归课程</span>
+                  <span v-if="r.questionType" class="badge badge--plain">{{ questionTypeLabel(r.questionType) }}</span>
                   <span v-if="r.subject && r.subject !== r.courseName">{{ r.subject }}</span>
                   <span v-if="r.mastery != null">掌握 {{ r.mastery }}%</span>
                   <span>第 {{ r.reviewCount }} 次</span>
@@ -409,12 +466,29 @@ onMounted(() => {
             <span v-if="currentItem?.courseName" class="badge badge--ok">{{ currentItem?.courseName }}</span>
             <span v-else-if="currentItem?.subject" class="badge badge--wait">{{ currentItem?.subject }}</span>
             <span class="quiz__kp">{{ currentItem?.name }}</span>
+            <span class="qtype-badge">{{ qTypeText }}</span>
             <span v-if="currentItem?.documentTitle" class="quiz__src">来源《{{ currentItem.documentTitle }}》</span>
           </div>
 
           <div class="quiz__stem">{{ question?.stem }}</div>
 
-          <div class="quiz__options">
+          <!-- 填空题：输入答案，按参考答案判定 -->
+          <div v-if="isFill" class="quiz__fill">
+            <input
+              v-model="fillAnswer"
+              class="input quiz__fill-input"
+              :disabled="phase === 'feedback'"
+              placeholder="在这里填写答案（填空题）"
+              autocomplete="off"
+              @keyup.enter="phase === 'answering' && submit()"
+            />
+            <div class="quiz__fill-hint">
+              {{ phase === 'feedback' ? '填空题按参考答案判定（同义写法也算对）' : '填空题：填写最核心的答案即可，按参考答案判定' }}
+            </div>
+          </div>
+
+          <!-- 单选 / 多选 / 判断：选项作答 -->
+          <div v-else class="quiz__options">
             <button
               v-for="o in question?.options ?? []"
               :key="o.key"
@@ -426,26 +500,29 @@ onMounted(() => {
               <span class="opt__key">{{ o.key }}</span>
               <span class="opt__text">{{ o.text }}</span>
               <AppIcon
-                v-if="phase === 'feedback' && result && o.key === result.correctKey"
+                v-if="phase === 'feedback' && optionIsCorrect(o.key)"
                 name="check"
                 :size="14"
                 :stroke-width="3"
                 class="opt__mark opt__mark--ok"
               />
               <AppIcon
-                v-else-if="phase === 'feedback' && result && o.key === selectedKey && !result.correct"
+                v-else-if="phase === 'feedback' && optionSelected(o.key) && !optionIsCorrect(o.key)"
                 name="x"
                 :size="14"
                 :stroke-width="3"
                 class="opt__mark opt__mark--bad"
               />
             </button>
+            <div v-if="isMulti && phase === 'answering'" class="quiz__multi-hint">
+              多选题：可选多个选项，全部选对才算答对
+            </div>
           </div>
 
           <div v-if="phase === 'feedback' && result" class="feedback" :class="result.correct ? 'is-ok' : 'is-bad'">
             <div class="feedback__title">
               <AppIcon :name="result.correct ? 'check' : 'alert'" :size="14" :stroke-width="2.6" />
-              {{ result.correct ? '答对了' : `答错了，正确答案是 ${result.correctKey}` }}
+              {{ result.correct ? '答对了' : (isFill ? `答错了，参考答案：${correctAnswerText}` : `答错了，正确答案是 ${correctAnswerText}`) }}
             </div>
             <div class="feedback__body">{{ result.explanation }}</div>
           </div>
@@ -460,7 +537,7 @@ onMounted(() => {
               >
                 {{ regenerating ? '出题中…' : '换一题' }}
               </button>
-              <button class="btn btn--primary" :disabled="!selectedKey || submitting" @click="submit">
+              <button class="btn btn--primary" :disabled="!canSubmit || submitting" @click="submit">
                 {{ submitting ? '判定中…' : '提交答案' }}
               </button>
             </template>
@@ -1244,5 +1321,44 @@ onMounted(() => {
     margin-left: 0;
     text-align: left;
   }
+}
+
+/* ---------- 多题型：题型徽标 / 填空输入 / 多选提示 ---------- */
+.qtype-badge {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--sunken);
+  color: var(--text-2);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.quiz__fill {
+  margin: 10px 0 4px;
+}
+
+.quiz__fill-input {
+  width: 100%;
+  height: 44px;
+  font-size: 14px;
+}
+
+.quiz__fill-hint {
+  margin-top: 6px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.quiz__multi-hint {
+  margin-top: 2px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--muted);
 }
 </style>

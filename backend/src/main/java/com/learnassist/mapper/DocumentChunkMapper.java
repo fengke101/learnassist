@@ -111,7 +111,8 @@ public interface DocumentChunkMapper extends BaseMapper<DocumentChunk> {
             JOIN document d ON d.id = ch.document_id
             WHERE d.user_id = #{userId}
               AND d.status = 'READY'
-              AND ch.concepts LIKE CONCAT('%', #{concept}, '%')
+              AND ch.concepts IS NOT NULL
+              AND CONCAT(',', REPLACE(ch.concepts, ' ', ''), ',') LIKE CONCAT('%,', #{concept}, ',%')
             GROUP BY d.id, d.title
             ORDER BY d.id
             """)

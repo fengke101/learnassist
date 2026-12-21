@@ -47,13 +47,19 @@ public class DocumentController {
     @GetMapping
     public ApiResult<Map<String, Object>> list(
             @RequestParam(required = false) String query,
+            @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String type,
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) Long courseId,
+            @RequestParam(required = false) String concept,
             @RequestParam(required = false, defaultValue = "updated") String sort,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "12") int size) {
 
-        var slice = documentService.list(authService.currentUserId(), query, type, status, sort, page, size);
+        // 前端搜索框传的是 keyword；兼容旧调用传 query
+        String kw = (keyword != null && !keyword.isBlank()) ? keyword : query;
+        var slice = documentService.list(authService.currentUserId(), kw, type, status,
+                courseId, concept, sort, page, size);
 
         // 前端 PageResult 的形状：{ records, total, page, size }
         Map<String, Object> body = new LinkedHashMap<>();

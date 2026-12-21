@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.learnassist.common.exception.BizException;
 import com.learnassist.common.exception.ErrorCode;
+import com.learnassist.mapper.DocumentChunkMapper;
 import com.learnassist.mapper.DocumentFavoriteMapper;
 import com.learnassist.mapper.DocumentMapper;
 import com.learnassist.model.entity.Document;
@@ -40,10 +41,14 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document>
 
     private final LocalFileStorage storage;
     private final DocumentFavoriteMapper favoriteMapper;
+    private final DocumentChunkMapper chunkMapper;
 
     @Override
     public PageSlice list(Long userId, String keyword, String type, String status,
-                          String sort, int page, int size) {
+                          Long courseId, String concept, String sort, int page, int size) {
+        int safeSize = Math.max(1, Math.min(size, 100));
+        int safePage = Math.max(1, page);
+
         var q = Wrappers.<Document>lambdaQuery().eq(Document::getUserId, userId);
 
         if (keyword != null && !keyword.isBlank()) {
@@ -55,6 +60,24 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document>
         if (status != null && !status.isBlank() && !"ALL".equalsIgnoreCase(status)) {
             q.eq(Document::getStatus, status.toUpperCase());
         }
+        // 课程筛选：只列出该课程资料组里的文档（document.course_id）
+        if (courseId != null) {
+            q.eq(Document::getCourseId, courseId);
+        }
+        // 概念筛选：只列出知识块概念标签里有该概念的文档（document_chunk.concepts）
+        if (concept != null && !concept.isBlank()) {
+            List<Long> docIds = chunkMapper.conceptDocs(userId, concept.trim()).stream()
+                    .map(m -> {
+                        Object v = m.get("docId") != null ? m.get("docId") : m.get("docid");
+                        return v instanceof Number n ? n.longValue() : null;
+                    })
+                    .filter(java.util.Objects::nonNull)
+                    .toList();
+            if (docIds.isEmpty()) {
+                return new PageSlice(List.of(), 0, safePage, safeSize);
+            }
+            q.in(Document::getId, docIds);
+        }
         // 前端只传 name：updated / name / size
         if ("name".equals(sort)) {
             q.orderByAsc(Document::getTitle);
@@ -63,9 +86,6 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document>
         } else {
             q.orderByDesc(Document::getUpdatedAt);
         }
-
-        int safeSize = Math.max(1, Math.min(size, 100));
-        int safePage = Math.max(1, page);
 
         var result = page(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(safePage, safeSize), q);
 

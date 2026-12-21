@@ -17,11 +17,17 @@ public class ReviewQuestion {
 
     private Long reviewItemId;
 
+    /** 题型：SINGLE / MULTI / JUDGE / FILL / SHORT（旧数据默认 SINGLE） */
+    private String type;
+
     /** 题干 */
     private String stem;
 
     /** 正确答案选项标识 */
     private String correctKey;
+
+    /** 填空/简答的参考答案（选择题/判断题用 correctKey） */
+    private String answerText;
 
     /** 解析 */
     private String explanation;

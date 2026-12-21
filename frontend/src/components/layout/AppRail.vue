@@ -18,6 +18,7 @@ const items: RailItem[] = [
   { label: '课程', icon: 'folder', to: '/courses', match: 'courses', hideMobile: true },
   { label: '对话', icon: 'chat', to: '/chat', match: 'chat' },
   { label: '复习', icon: 'review', to: '/review', match: 'review' },
+  { label: '出卷', icon: 'card', to: '/papers', match: 'papers', hideMobile: true },
   { label: '统计', icon: 'stats', to: '/stats', match: 'stats' },
   { label: '工坊', icon: 'palette', to: '/workshop', match: 'workshop' },
   { label: '设置', icon: 'settings', to: '/settings', match: 'settings' },

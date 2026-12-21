@@ -14,6 +14,7 @@ import com.learnassist.model.entity.Document;
 import com.learnassist.model.entity.ReviewItem;
 import com.learnassist.model.entity.ReviewQuestion;
 import com.learnassist.service.CourseService;
+import com.learnassist.support.ai.generate.QuestionTypes;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -21,6 +22,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -126,6 +129,9 @@ public class CourseServiceImpl implements CourseService {
             m.put("documentTitle", it.getDocumentId() == null ? null : s.docTitleById.get(it.getDocumentId()));
             m.put("chunkId", it.getChunkId());
             m.put("questionReady", s.readyItemIds.contains(it.getId()));
+            ReviewQuestion lq = s.latestQuestionByItem.get(it.getId());
+            String qt = lq == null ? null : QuestionTypes.normalize(lq.getType());
+            m.put("questionType", qt == null || !QuestionTypes.BANK_TYPES.contains(qt) ? QuestionTypes.SINGLE : qt);
             itemList.add(m);
         }
         out.put("reviewItems", itemList);
@@ -307,7 +313,8 @@ public class CourseServiceImpl implements CourseService {
         List<Conversation> convs = List.of();
         List<ReviewItem> items = List.of();
         Map<Long, String> docTitleById = Map.of();
-        Set<Long> readyItemIds = Set.of();
+        Set<Long> readyItemIds = new HashSet<>();
+        Map<Long, ReviewQuestion> latestQuestionByItem = new HashMap<>();
     }
 
     private Snapshot snapshot(Long userId) {
@@ -322,10 +329,15 @@ public class CourseServiceImpl implements CourseService {
                 Document::getId, d -> d.getTitle() == null ? "" : d.getTitle(), (a, b) -> a));
         List<Long> ids = s.items.stream().map(ReviewItem::getId).toList();
         if (!ids.isEmpty()) {
-            s.readyItemIds = reviewQuestionMapper.selectList(Wrappers.<ReviewQuestion>lambdaQuery()
-                            .in(ReviewQuestion::getReviewItemId, ids)
-                            .eq(ReviewQuestion::getOrigin, "GENERATED"))
-                    .stream().map(ReviewQuestion::getReviewItemId).collect(Collectors.toSet());
+            List<ReviewQuestion> qs = reviewQuestionMapper.selectList(Wrappers.<ReviewQuestion>lambdaQuery()
+                    .in(ReviewQuestion::getReviewItemId, ids)
+                    .orderByDesc(ReviewQuestion::getId));
+            for (ReviewQuestion q : qs) {
+                s.latestQuestionByItem.putIfAbsent(q.getReviewItemId(), q);
+                if ("GENERATED".equalsIgnoreCase(q.getOrigin())) {
+                    s.readyItemIds.add(q.getReviewItemId());
+                }
+            }
         }
         return s;
     }
