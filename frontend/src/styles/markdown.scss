@@ -1,0 +1,160 @@
+/* Markdown 正文排版（AI 回复 / 产物弹层 / 复习解析共用；内容由 utils/markdown.ts 渲染） */
+.md-body {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: inherit;
+
+  > :first-child {
+    margin-top: 0;
+  }
+
+  > :last-child {
+    margin-bottom: 0;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    margin: 0.85em 0 0.4em;
+    font-weight: 700;
+    line-height: 1.4;
+    color: var(--text);
+  }
+
+  h1 {
+    font-size: 1.12em;
+  }
+
+  h2 {
+    font-size: 1.08em;
+    padding-bottom: 0.25em;
+    border-bottom: 1px solid var(--line);
+  }
+
+  h3 {
+    font-size: 1.02em;
+  }
+
+  h4,
+  h5,
+  h6 {
+    font-size: 1em;
+  }
+
+  p {
+    margin: 0.55em 0;
+  }
+
+  ul,
+  ol {
+    margin: 0.55em 0;
+    padding-left: 1.45em;
+  }
+
+  li {
+    margin: 0.18em 0;
+  }
+
+  li > p {
+    margin: 0.15em 0;
+  }
+
+  li > ul,
+  li > ol {
+    margin: 0.15em 0;
+  }
+
+  a {
+    color: var(--primary);
+    text-decoration: underline;
+    word-break: break-all;
+  }
+
+  strong {
+    font-weight: 700;
+  }
+
+  em {
+    font-style: italic;
+  }
+
+  blockquote {
+    margin: 0.6em 0;
+    padding: 0.35em 0.75em;
+    border-left: 3px solid var(--primary);
+    border-radius: 0 6px 6px 0;
+    background: var(--primary-soft);
+    color: var(--text-2);
+
+    p {
+      margin: 0.25em 0;
+    }
+  }
+
+  hr {
+    margin: 0.8em 0;
+    border: 0;
+    border-top: 1px dashed var(--line);
+  }
+
+  code {
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: var(--sunken);
+    font-family: ui-monospace, Consolas, 'Courier New', monospace;
+    font-size: 0.92em;
+  }
+
+  pre {
+    margin: 0.6em 0;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--sunken);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+
+    code {
+      padding: 0;
+      background: transparent;
+      white-space: pre;
+      font-size: 0.92em;
+      line-height: 1.6;
+    }
+  }
+
+  /* 表格在气泡内横向滚动，不把页面/气泡撑破 */
+  table {
+    display: block;
+    width: max-content;
+    max-width: 100%;
+    margin: 0.7em 0;
+    border-collapse: collapse;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    font-size: 0.92em;
+    line-height: 1.6;
+  }
+
+  th,
+  td {
+    padding: 4px 7px;
+    border: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+    white-space: normal;
+  }
+
+  th {
+    background: var(--sunken);
+    font-weight: 650;
+  }
+
+  img {
+    max-width: 100%;
+    height: auto;
+    border-radius: 6px;
+  }
+}

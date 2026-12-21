@@ -6,6 +6,7 @@ import { reviewApi } from '@/api/modules/review'
 import { courseApi } from '@/api/modules/course'
 import { useLayoutStore } from '@/stores/layout'
 import { errorText, toast } from '@/utils/feedback'
+import { renderMarkdown } from '@/utils/markdown'
 import { normalizeQuestionType, questionTypeLabel } from '@/utils/question'
 import type { AnswerResult, Course, QuestionType, ReviewItem, ReviewQuestion } from '@/types/models'
 
@@ -524,7 +525,7 @@ onMounted(() => {
               <AppIcon :name="result.correct ? 'check' : 'alert'" :size="14" :stroke-width="2.6" />
               {{ result.correct ? '答对了' : (isFill ? `答错了，参考答案：${correctAnswerText}` : `答错了，正确答案是 ${correctAnswerText}`) }}
             </div>
-            <div class="feedback__body">{{ result.explanation }}</div>
+            <div class="feedback__body md-body" v-html="renderMarkdown(result.explanation)" />
           </div>
 
           <div class="quiz__actions">

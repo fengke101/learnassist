@@ -11,10 +11,10 @@ import { presetApi, type Preset } from '@/api/modules/preset'
 import { llmConfigApi } from '@/api/modules/llmConfig'
 import { helpEventApi } from '@/api/modules/helpEvent'
 import { useAsync } from '@/composables/useAsync'
+import { renderMarkdown } from '@/utils/markdown'
 import { useLayoutStore } from '@/stores/layout'
 import { anchorToQuery, formatUsage, helpLevelText } from '@/utils/doc'
 import { errorText, toast } from '@/utils/feedback'
-import MarkdownIt from 'markdown-it'
 import { artifactApi } from '@/api/modules/artifact'
 import type {
   AiArtifact,
@@ -234,7 +234,6 @@ function onAiEvent(raw: unknown) {
 }
 
 /* ---------------- AI 产物（查看 / 下载） ---------------- */
-const mdRenderer = new MarkdownIt({ html: false, linkify: true, breaks: false })
 const artifactModal = ref<{ title: string; html: string } | null>(null)
 const artifactLoading = ref<number | null>(null)
 const KIND_LABEL: Record<string, string> = { file: '文件', summary: '总结', quiz: '练习卷' }
@@ -246,7 +245,7 @@ async function openArtifact(a: AiArtifact) {
     const full = await artifactApi.detail(a.id)
     artifactModal.value = {
       title: full.title + '.' + full.format,
-      html: mdRenderer.render(full.content ?? ''),
+      html: renderMarkdown(full.content ?? ''),
     }
   } catch (e) {
     toast.error(errorText(e))
@@ -754,7 +753,18 @@ function openCitation(c: Citation) {
               </ol>
             </div>
 
-            <div v-if="m.content" class="msg__bubble">{{ m.content }}</div>
+            <div
+              v-if="m.content"
+              class="msg__bubble"
+              :class="{ 'msg__bubble--md': m.role === 'ASSISTANT' }"
+            >
+              <div
+                v-if="m.role === 'ASSISTANT'"
+                class="md-body"
+                v-html="renderMarkdown(m.content)"
+              />
+              <template v-else>{{ m.content }}</template>
+            </div>
             <div v-else class="msg__bubble msg__bubble--typing"><i /><i /><i /></div>
 
             <div v-if="m.citations.length" class="msg__chips">
@@ -872,7 +882,7 @@ function openCitation(c: Citation) {
           <span class="amodal__title">{{ artifactModal.title }}</span>
           <button class="btn btn--sm btn--ghost" @click="artifactModal = null">关闭</button>
         </div>
-        <div class="amodal__body" v-html="artifactModal.html" />
+        <div class="amodal__body md-body" v-html="artifactModal.html" />
       </div>
     </div>
 
@@ -1058,6 +1068,11 @@ function openCitation(c: Citation) {
     border: 1px solid var(--line);
     color: var(--text);
     border-bottom-left-radius: 3px;
+  }
+
+  /* AI 回复按 Markdown 渲染（表格等可在气泡内横向滚动） */
+  &__bubble--md {
+    white-space: normal;
   }
 
   &__chips {
