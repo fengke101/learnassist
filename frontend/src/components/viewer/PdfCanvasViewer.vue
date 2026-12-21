@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import * as pdfjsLib from 'pdfjs-dist'
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+// pdfjs-dist 6.x 的现代构建直接调用 ES2025 的 Uint8Array.prototype.toHex，
+// 手机浏览器内核稍旧就报 "a.toHex is not a function"；legacy 构建内置 core-js polyfill。
+// @ts-ignore 类型包只覆盖主入口，legacy 构建运行时导出同构
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs'
+// @ts-ignore
+import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import { documentApi } from '@/api/modules/document'
 import ContentBlocks from './ContentBlocks.vue'
 import type { ViewerProps } from './types'
@@ -332,5 +336,52 @@ function onScroll() {
   height: 16px;
   background: var(--line-2);
   margin: 0 2px;
+}
+
+/* 手机：工具栏允许换行、按钮撑到可点尺寸，页面区少留边让正文尽量宽 */
+@media (max-width: 767.98px) {
+  .pdfc {
+    &__bar {
+      flex: 0 0 auto;
+      min-height: 44px;
+      flex-wrap: wrap;
+      gap: 5px;
+      padding: 6px 8px;
+    }
+
+    &__pager,
+    &__scale {
+      min-width: 40px;
+    }
+
+    &__tag {
+      margin-left: 0;
+    }
+
+    &__scroll {
+      padding: 12px 8px 28px;
+    }
+
+    &__page {
+      max-width: 100%;
+    }
+
+    &__fallback {
+      max-width: 100%;
+    }
+  }
+
+  .tbtn {
+    height: 34px;
+    padding: 0 10px;
+  }
+
+  .vsep {
+    display: none;
+  }
+
+  .paper {
+    padding: 20px 16px;
+  }
 }
 </style>

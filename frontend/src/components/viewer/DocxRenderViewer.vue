@@ -143,4 +143,63 @@ watch(() => props.content.docId, () => void load(), { immediate: true })
   box-shadow: 0 1px 4px rgba(44, 40, 37, 0.08);
   padding: 52px 60px 56px;
 }
+
+/* 手机：docx-preview 默认按 A4 固定宽度（~816px）出白纸，窄屏会被裁掉左右半边。
+   改成 100% 宽并收紧页边距，让正文重新排版在屏内。 */
+@media (max-width: 767.98px) {
+  .docxr {
+    &__bar {
+      padding: 0 10px;
+      gap: 6px;
+    }
+
+    &__name {
+      min-width: 0;
+      flex: 1;
+    }
+
+    &__scroll {
+      padding: 10px 8px 24px;
+    }
+
+    &__doc {
+      max-width: 100%;
+
+      :deep(.docx-wrapper) {
+        padding: 0 !important;
+        background: transparent !important;
+        display: block !important;
+      }
+
+      :deep(section.docx) {
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        padding: 18px 14px !important;
+        margin: 0 0 12px !important;
+        box-sizing: border-box;
+        box-shadow: none !important;
+      }
+
+      :deep(section.docx p),
+      :deep(section.docx li),
+      :deep(section.docx h1),
+      :deep(section.docx h2),
+      :deep(section.docx h3) {
+        word-break: break-word;
+        overflow-wrap: anywhere;
+      }
+
+      :deep(section.docx table) {
+        display: block;
+        width: 100% !important;
+        overflow-x: auto;
+      }
+    }
+  }
+
+  .sheet {
+    padding: 20px 14px;
+  }
+}
 </style>

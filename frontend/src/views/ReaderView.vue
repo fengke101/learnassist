@@ -5,7 +5,7 @@ import { storeToRefs } from 'pinia'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { getViewer } from '@/components/viewer'
 import { useReaderStore } from '@/stores/reader'
-import { docIcon, docTypeLabel, formatDuration, formatSize, statusClass, statusText } from '@/utils/doc'
+import { docIcon, docTypeLabel, formatDuration, formatSize, formatTime, statusClass, statusText } from '@/utils/doc'
 import type { ReaderAnchor } from '@/types/models'
 
 const route = useRoute()
@@ -76,7 +76,7 @@ function goBack() {
             <span v-if="doc.type === 'AUDIO' && doc.durationSec">{{ formatDuration(doc.durationSec * 1000) }}</span>
             <span v-else-if="doc.pageCount">{{ doc.pageCount }} 页</span>
             <span v-if="doc.sizeBytes">{{ formatSize(doc.sizeBytes) }}</span>
-            <span v-if="doc.updatedAt">{{ doc.updatedAt }}</span>
+            <span v-if="doc.updatedAt" class="reader__sub-time">{{ formatTime(doc.updatedAt) }}</span>
           </div>
         </div>
       </div>
@@ -294,6 +294,77 @@ code {
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+/* 手机：标题、状态与类型徽标挤在一行时不能互相压住——子信息省略而不是顶到右边，
+   时间用短格式且窄屏隐藏；返回键撑到 44 触控尺寸 */
+@media (max-width: 767.98px) {
+  .reader {
+    &__bar {
+      gap: 6px;
+      padding: 0 8px;
+    }
+
+    &__meta {
+      flex: 1;
+      min-width: 0;
+      gap: 7px;
+    }
+
+    &__ico {
+      width: 24px;
+      height: 24px;
+      flex-basis: 24px;
+    }
+
+    &__titles {
+      flex: 1;
+      min-width: 0;
+    }
+
+    &__name {
+      font-size: 13px;
+      max-width: 100%;
+    }
+
+    &__sub {
+      gap: 6px;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      line-height: 1.4;
+
+      > span {
+        flex: 0 0 auto;
+      }
+
+      &-time {
+        display: none;
+      }
+    }
+
+    &__right {
+      gap: 4px;
+      flex: 0 0 auto;
+    }
+
+    &__type {
+      padding: 2px 7px;
+      font-size: 10px;
+      white-space: nowrap;
+    }
+
+    &__err-actions {
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+  }
+
+  .icon-btn {
+    width: var(--tap, 44px);
+    height: var(--tap, 44px);
+    flex: 0 0 auto;
   }
 }
 </style>

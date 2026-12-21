@@ -125,6 +125,19 @@ export function formatUsage(msg: { tokenIn?: number; tokenOut?: number; costEsti
 }
 
 /** 帮助等级 → 中文 */
+/**
+ * ISO 时间戳 → 本地短格式 "MM-DD HH:mm"（跨年补年份）。
+ * 手机阅读等窄屏用它在头部一行放下；解析失败时原样返回，不吞信息。
+ */
+export function formatTime(iso?: string | null): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return String(iso)
+  const p = (n: number) => String(n).padStart(2, '0')
+  const md = `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+  return d.getFullYear() === new Date().getFullYear() ? md : `${d.getFullYear()}-${md}`
+}
+
 export function helpLevelText(level?: string): string {
   const map: Record<string, string> = { L1: '直接解答', L2: '给你提示', L3: '引导思考' }
   return level ? (map[level] ?? '') : ''

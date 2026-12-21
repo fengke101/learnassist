@@ -8,7 +8,7 @@ import { documentApi } from '@/api/modules/document'
 import { reviewApi } from '@/api/modules/review'
 import { useAsync } from '@/composables/useAsync'
 import { useAuthStore } from '@/stores/auth'
-import { docIcon, docKind, docMeta, statusClass, statusText } from '@/utils/doc'
+import { docIcon, docKind, docMeta, formatTime, statusClass, statusText } from '@/utils/doc'
 import { errorText, toast } from '@/utils/feedback'
 import type { DocumentItem, OverviewStats, ReviewItem, ReviewSortKey } from '@/types/models'
 
@@ -202,7 +202,7 @@ onMounted(async () => {
             <div class="row__name">{{ d.title }}</div>
             <div class="row__meta">
               <span>{{ docMeta(d) }}</span>
-              <span>{{ d.updatedAt }}</span>
+              <span>{{ formatTime(d.updatedAt) }}</span>
             </div>
             <div v-if="d.progress != null && d.status !== 'READY'" class="row__bar">
               <i :style="{ width: d.progress + '%' }" />
@@ -629,6 +629,119 @@ onMounted(async () => {
   }
   100% {
     background-position: -200% 0;
+  }
+}
+
+/* 手机：问候区与连接状态/开始学习换行排；KPI 三格收紧；待复习行改两行（名称一行、掌握/次数/按钮一行），
+   名称不再被截成省略号 */
+@media (max-width: 767.98px) {
+  .home {
+    gap: 12px;
+
+    &__head {
+      flex-wrap: wrap;
+      gap: 8px 10px;
+    }
+
+    &__head > div:first-child {
+      flex: 1 1 100%;
+      min-width: 0;
+    }
+
+    &__head-right {
+      margin-left: 0;
+      flex: 1 1 100%;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    &__title {
+      font-size: 18px;
+    }
+  }
+
+  .conn {
+    white-space: nowrap;
+  }
+
+  .home__head-right .btn {
+    min-height: 38px;
+  }
+
+  .stats {
+    gap: 8px;
+  }
+
+  .stat {
+    padding: 9px 8px;
+    gap: 6px;
+    flex-wrap: wrap;
+
+    &__ico {
+      width: 22px;
+      height: 22px;
+      flex-basis: 22px;
+      border-radius: 6px;
+    }
+
+    &__val {
+      font-size: 17px;
+    }
+
+    &__label {
+      font-size: 10px;
+      line-height: 1.25;
+    }
+
+    &__trend {
+      top: 5px;
+      right: 6px;
+      font-size: 9px;
+    }
+  }
+
+  .card__head {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+
+  .row {
+    height: auto;
+    min-height: 52px;
+    padding: 9px 12px;
+
+    &__name {
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
+    }
+
+    &__meta {
+      flex-wrap: wrap;
+      gap: 2px 8px;
+      font-size: 10.5px;
+    }
+  }
+
+  .row--compact {
+    flex-wrap: wrap;
+    gap: 5px 8px;
+    padding: 9px 12px;
+  }
+
+  .row--compact .row__main {
+    flex: 1 1 100%;
+  }
+
+  .row--compact .row__right {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+
+  .row--compact .row__right .btn {
+    margin-left: auto;
   }
 }
 </style>

@@ -586,4 +586,19 @@ kbd {
     margin-bottom: 12px;
   }
 }
+/* 手机：三列概念卡片挤成细条文字，改单列；步骤行允许换行 */
+@media (max-width: 767.98px) {
+  .concepts {
+    grid-template-columns: 1fr;
+  }
+
+  .step {
+    flex-wrap: wrap;
+    gap: 8px 10px;
+  }
+
+  .step .btn {
+    margin-left: 52px;
+  }
+}
 </style>

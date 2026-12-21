@@ -92,6 +92,17 @@ function jump(no: number) {
     background: var(--card);
   }
 
+  @media (max-width: 767.98px) {
+    &__stage {
+      padding: 12px 8px;
+    }
+
+    &__bar {
+      flex: 0 0 56px;
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+  }
+
   &__dots {
     display: flex;
     gap: 5px;
@@ -170,6 +181,30 @@ function jump(no: number) {
     background: var(--primary);
     width: 18px;
     border-radius: 4px;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .slide {
+    aspect-ratio: auto;
+    min-height: 58vh;
+    padding: 18px 14px;
+  }
+
+  .nbtn {
+    width: var(--tap, 44px);
+    height: var(--tap, 44px);
+  }
+
+  .slides__dots {
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 220px;
+  }
+
+  .dot {
+    width: 10px;
+    height: 10px;
   }
 }
 </style>

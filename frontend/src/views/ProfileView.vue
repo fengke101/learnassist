@@ -602,4 +602,43 @@ const joinedAt = computed(() => {
     }
   }
 }
+/* 手机：用户卡片的头像+资料与两枚按钮分开两行，邮箱/加入时间不再被挤成竖排；主题两列 */
+@media (max-width: 767.98px) {
+  .profile {
+    gap: 12px;
+  }
+
+  .hero {
+    flex-wrap: wrap;
+    padding: 14px;
+    gap: 10px 12px;
+
+    &__avatar {
+      width: 44px;
+      height: 44px;
+      flex-basis: 44px;
+      font-size: 17px;
+    }
+
+    &__name {
+      font-size: 15px;
+    }
+
+    &__meta {
+      flex-wrap: wrap;
+      gap: 2px 10px;
+    }
+
+    &__actions {
+      flex: 1 1 100%;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+  }
+
+  .themes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 </style>

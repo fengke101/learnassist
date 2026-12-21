@@ -123,6 +123,16 @@ watch(() => props.content.docId, () => void load(), { immediate: true })
   padding: 34px 40px 40px;
 }
 
+@media (max-width: 767.98px) {
+  .mdv__scroll {
+    padding: 12px 10px 24px;
+  }
+
+  .note {
+    padding: 20px 16px 24px;
+  }
+}
+
 /* markdown-it 吐的是裸 HTML，样式得在这里补 */
 .note--md {
   color: var(--text);

@@ -1463,8 +1463,67 @@ function openCitation(c: Citation) {
 }
 
 @media (max-width: 767.98px) {
+  .chat {
+    &__body {
+      padding: 14px 12px 8px;
+    }
+
+    &__foot {
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+    }
+
+    &__inner {
+      gap: 14px;
+    }
+  }
+
+  .msg__bubble {
+    max-width: 94%;
+    font-size: 13px;
+  }
+
+  .msg__plan-head {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .msg__plan-goal {
+    white-space: normal;
+    font-weight: 500;
+  }
+
+  .msg--user .msg__bubble {
+    max-width: 88%;
+  }
+
+  .composer {
+    padding: 8px;
+
+    textarea {
+      font-size: 14px;
+    }
+
+    &__bar {
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    /* 手机一行放不下「附件 + 提示 + 说明 + 输出方式 + 发送」：
+       这句说明在窄屏被挤成逐字竖排，把输入区撑到半屏高——直接隐藏 */
+    &__hint {
+      display: none;
+    }
+
+    &__send {
+      width: var(--tap, 44px);
+      height: var(--tap, 44px);
+      margin-left: auto;
+    }
+  }
+
   .filecard__name { max-width: 150px; }
   .amodal { padding: 10px; }
   .amodal__box { max-height: 86vh; }
+  .amodal__body { padding: 12px 12px; }
 }
 </style>

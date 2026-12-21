@@ -10,7 +10,7 @@ import { canUseCamera, canUseMicrophone } from '@/utils/mediaCapture'
 import CaptureDialog from '@/components/media/CaptureDialog.vue'
 import { useAsync } from '@/composables/useAsync'
 import { useDocFilters } from '@/composables/useDocFilters'
-import { docIcon, docKind, docMeta, formatSize, statusClass, statusText } from '@/utils/doc'
+import { docIcon, docKind, docMeta, formatSize, formatTime, statusClass, statusText } from '@/utils/doc'
 import { errorText, toast } from '@/utils/feedback'
 import type { Course, DocSortKey, DocStatus, DocType, DocumentItem } from '@/types/models'
 
@@ -479,7 +479,7 @@ function resetAll() {
           <div class="doc__foot">
             <span>{{ docMeta(d) }}</span>
             <span>{{ formatSize(d.sizeBytes) }}</span>
-            <span class="doc__time">{{ d.updatedAt }}</span>
+            <span class="doc__time">{{ formatTime(d.updatedAt) }}</span>
           </div>
 
           <div class="doc__ops" @click.stop>
@@ -510,7 +510,7 @@ function resetAll() {
               <div class="row__meta">
                 <span>{{ docMeta(d) }}</span>
                 <span>{{ formatSize(d.sizeBytes) }}</span>
-                <span>{{ d.updatedAt }}</span>
+                <span>{{ formatTime(d.updatedAt) }}</span>
               </div>
             </div>
             <div class="row__right" @click.stop>
