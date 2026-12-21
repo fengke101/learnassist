@@ -19,7 +19,7 @@ public class AsrEndpointHolder {
     public static final String CONFIG_KEY = "ingest.asr-endpoint";
 
     /** 设置页里对应区块的位置说明，用于解析失败时的提示 */
-    public static final String CONFIG_HINT = "设置页的「语音识别」";
+    public static final String CONFIG_HINT = "模型配置中用途为「语音」的端点（设置页·语音识别里选择）";
 
     private final AppConfigService appConfigService;
 

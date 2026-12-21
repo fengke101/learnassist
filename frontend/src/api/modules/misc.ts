@@ -118,6 +118,37 @@ export const ocrModeApi = {
   },
 }
 
+/** 云端模式选用的模型配置 id（null = 没选，后端用默认/第一套；配置来自上方「模型配置」） */
+export interface CloudSelection {
+  asrConfigId: number | null
+  ocrConfigId: number | null
+  embedConfigId: number | null
+}
+
+export type CloudSelectionScope = 'ASR' | 'OCR' | 'EMBED'
+
+export const cloudConfigApi = {
+  get(): Promise<CloudSelection> {
+    return pick({
+      mock: () => ({ asrConfigId: null, ocrConfigId: null, embedConfigId: null }),
+      empty: () => ({ asrConfigId: null, ocrConfigId: null, embedConfigId: null }),
+      api: () => http.get<CloudSelection>('/api/config/cloud-selection'),
+      delay: 80,
+    })
+  },
+
+  save(scope: CloudSelectionScope, configId: number | null): Promise<CloudSelection> {
+    return pick({
+      mock: () => ({ asrConfigId: null, ocrConfigId: null, embedConfigId: null }),
+      empty: () => {
+        throw new Error('后端尚未就绪，无法保存云端配置选择')
+      },
+      api: () => http.put<CloudSelection>('/api/config/cloud-selection', { scope, configId }),
+      delay: 200,
+    })
+  },
+}
+
 /** 向量检索的处理方式：local 服务端哈希 / semantic 浏览器 MiniLM / cloud 外部 EMBED 端点 */
 export type EmbeddingMode = 'local' | 'semantic' | 'cloud'
 

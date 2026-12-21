@@ -9,12 +9,14 @@ import com.learnassist.model.entity.LlmEndpoint;
 import com.learnassist.model.entity.LlmEndpointModel;
 import com.learnassist.model.entity.LlmModel;
 import com.learnassist.model.entity.LlmProvider;
+import com.learnassist.support.llm.CloudEndpointPicker;
 import com.learnassist.support.llm.EndpointResolver;
 import com.learnassist.support.llm.ResolvedEndpoint;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -33,6 +35,7 @@ public class EmbedEndpointResolver {
     private final LlmProviderMapper providerMapper;
     private final LlmModelMapper modelMapper;
     private final EndpointResolver resolver;
+    private final CloudEndpointPicker cloudPicker;
 
     /** 没有可用的 EMBED 端点时返回 null */
     public ResolvedEndpoint resolve(Long userId) {
@@ -43,7 +46,19 @@ public class EmbedEndpointResolver {
                 .orderByDesc(LlmEndpoint::getIsDefault)
                 .orderByAsc(LlmEndpoint::getId));
 
+        // 设置页显式选中的（或默认/第一套）EMBED 配置优先
+        LlmEndpoint preferred = cloudPicker.pick(userId, CloudEndpointPicker.SCOPE_EMBED);
+        List<LlmEndpoint> ordered = new ArrayList<>();
+        if (preferred != null) {
+            ordered.add(preferred);
+        }
         for (LlmEndpoint ep : list) {
+            if (preferred == null || !preferred.getId().equals(ep.getId())) {
+                ordered.add(ep);
+            }
+        }
+
+        for (LlmEndpoint ep : ordered) {
             LlmEndpointModel binding = endpointModelMapper.selectOne(
                     Wrappers.<LlmEndpointModel>lambdaQuery()
                             .eq(LlmEndpointModel::getEndpointId, ep.getId())

@@ -3,13 +3,14 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { llmConfigApi } from '@/api/modules/llmConfig'
 import {
-  asrConfigApi,
+  cloudConfigApi,
   asrModeApi,
   ocrModeApi,
   embeddingModeApi,
   semanticApi,
   localModelsApi,
   dataExportApi,
+  type CloudSelectionScope,
   type AsrMode,
   type OcrMode,
   type DataSummary,
@@ -40,7 +41,7 @@ const layout = useLayoutStore()
 // 设置页是表单为主，右侧 AI 面板会挤压双列表单，直接收起
 onMounted(() => {
   layout.setAiAvailable(false)
-  void loadAsr()
+  void loadCloudSelection()
   void loadAsrMode()
   void loadOcrMode()
   void loadEmbeddingMode()
@@ -71,11 +72,15 @@ const form = reactive({
 
 const pickedPreset = computed(() => presets.value.find((p) => p.key === picked.value) ?? null)
 
-const modelOptions = computed(() => {
-  const p = pickedPreset.value
+/** 厂商预设里某用途的候选模型：语音/识图端点不靠模型列表，直接填服务/模型名 */
+function modelsForScope(p: ProviderPreset | null | undefined, scope: LlmScope): string[] {
   if (!p) return []
-  return form.scope === 'EMBED' ? p.embedModels : p.chatModels
-})
+  if (scope === 'EMBED') return p.embedModels
+  if (scope === 'CHAT') return p.chatModels
+  return []
+}
+
+const modelOptions = computed(() => modelsForScope(pickedPreset.value, form.scope))
 
 // 选厂商时自动带出 Base URL 与默认模型。
 // immediate 让首屏也走一次：预设是异步加载的，等它到了要补填。
@@ -86,8 +91,7 @@ watch(
     if (!p) return
     form.baseUrl = p.baseUrl
     if (!form.name) form.name = p.name
-    const models = form.scope === 'EMBED' ? p.embedModels : p.chatModels
-    form.model = models[0] ?? ''
+    form.model = modelsForScope(p, form.scope)[0] ?? ''
   },
   { immediate: true },
 )
@@ -110,7 +114,7 @@ function startCreate() {
   const p = presets.value.find((x) => x.key === 'deepseek')
   form.name = p?.name ?? ''
   form.baseUrl = p?.baseUrl ?? ''
-  form.model = form.scope === 'EMBED' ? (p?.embedModels[0] ?? '') : (p?.chatModels[0] ?? '')
+  form.model = modelsForScope(p, form.scope)[0] ?? ''
 }
 
 function startEdit(c: LlmConfig) {
@@ -135,7 +139,7 @@ async function onSave() {
     toast.info('填写 Base URL')
     return
   }
-  if (!form.model) {
+  if (!form.model && (form.scope === 'CHAT' || form.scope === 'EMBED')) {
     toast.info('选择或填写模型名')
     return
   }
@@ -151,7 +155,7 @@ async function onSave() {
         scope: form.scope,
         baseUrl: form.baseUrl.trim(),
         apiKey: form.apiKey.trim() || undefined,
-        model: form.model,
+        model: form.model.trim(),
         isDefault: !configs.value.length,
         extraParams: buildExtraParams(),
       },
@@ -160,6 +164,7 @@ async function onSave() {
     toast.success(editingId.value ? '配置已更新' : '配置已保存')
     form.apiKey = ''
     await reloadConfigs()
+    void loadCloudSelection()
   } catch (e) {
     toast.error(errorText(e))
   } finally {
@@ -173,6 +178,7 @@ async function onRemoveConfig(c: LlmConfig) {
     await llmConfigApi.remove(c.id)
     toast.success('已删除')
     await reloadConfigs()
+    void loadCloudSelection()
   } catch (e) {
     toast.error(errorText(e))
   }
@@ -636,34 +642,61 @@ async function buildSemanticIndex() {
   }
 }
 
-/** 存在后端 app_config，保存后下一份音频立即按新端点转写 */
-const asrEndpoint = ref('')
-const loadingAsr = ref(false)
-const savingAsr = ref(false)
+/* ---------------- 云端模式：直接选上方已配置的模型端点 ---------------- */
 
-async function loadAsr() {
-  loadingAsr.value = true
+/**
+ * 云端 ASR / OCR / EMBED 不再单独填 URL，直接选「模型配置」里对应用途的一套配置。
+ * 存在后端 user_config（cloud-endpoint.*）；null = 没选，后端自动用默认/第一套。
+ */
+const cloudSel = reactive<{ ASR: number | null; OCR: number | null; EMBED: number | null }>({
+  ASR: null,
+  OCR: null,
+  EMBED: null,
+})
+const savingCloud = ref<CloudSelectionScope | ''>('')
+
+const asrConfigs = computed(() => configs.value.filter((c) => c.scope === 'ASR'))
+const ocrConfigs = computed(() => configs.value.filter((c) => c.scope === 'OCR'))
+const embedConfigs = computed(() => configs.value.filter((c) => c.scope === 'EMBED'))
+
+async function loadCloudSelection() {
   try {
-    const cfg = await asrConfigApi.get()
-    asrEndpoint.value = cfg.endpoint ?? ''
-  } catch (e) {
-    toast.error(errorText(e))
-  } finally {
-    loadingAsr.value = false
+    const s = await cloudConfigApi.get()
+    cloudSel.ASR = s.asrConfigId ?? null
+    cloudSel.OCR = s.ocrConfigId ?? null
+    cloudSel.EMBED = s.embedConfigId ?? null
+  } catch {
+    cloudSel.ASR = null
+    cloudSel.OCR = null
+    cloudSel.EMBED = null
   }
 }
 
-async function saveAsr() {
-  savingAsr.value = true
+async function onPickCloud(scope: CloudSelectionScope, e: Event) {
+  if (savingCloud.value) return
+  const raw = (e.target as HTMLSelectElement).value
+  const id = raw ? Number(raw) : null
+  savingCloud.value = scope
   try {
-    const cfg = await asrConfigApi.save(asrEndpoint.value)
-    asrEndpoint.value = cfg.endpoint ?? ''
-    toast.success(cfg.endpoint ? '已保存，下一份音频会用这个端点转写' : '已清空，音频只保存不转写')
-  } catch (e) {
-    toast.error(errorText(e))
+    const s = await cloudConfigApi.save(scope, id)
+    cloudSel.ASR = s.asrConfigId ?? null
+    cloudSel.OCR = s.ocrConfigId ?? null
+    cloudSel.EMBED = s.embedConfigId ?? null
+    toast.success(id ? '已切换云端模式使用的配置' : '已改为自动使用默认配置')
+  } catch (err) {
+    toast.error(errorText(err))
+    await loadCloudSelection()
   } finally {
-    savingAsr.value = false
+    savingCloud.value = ''
   }
+}
+
+/** 对应用途还没有配置时：带着用途跳到新增表单 */
+function goCreateScope(scope: LlmScope) {
+  form.scope = scope
+  manualModel.value = scope === 'ASR' || scope === 'OCR'
+  startCreate()
+  document.getElementById('set-provider')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 /* ---------------- 导入导出 ---------------- */
@@ -718,7 +751,7 @@ async function exportAllData() {
   }
 }
 
-const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', ASR: '语音' }
+const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', ASR: '语音', OCR: '识图' }
 </script>
 
 <template>
@@ -770,7 +803,7 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
             <span>用途</span>
             <div class="seg">
               <button
-                v-for="s in (['CHAT', 'EMBED', 'ASR'] as LlmScope[])"
+                v-for="s in (['CHAT', 'EMBED', 'ASR', 'OCR'] as LlmScope[])"
                 :key="s"
                 :class="{ 'is-active': form.scope === s }"
                 @click="form.scope = s"
@@ -798,25 +831,38 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
             <span>模型</span>
             <div class="model-row">
               <input
-                v-if="manualModel"
+                v-if="manualModel || form.scope === 'ASR' || form.scope === 'OCR'"
                 v-model="form.model"
                 class="input input--mono"
-                placeholder="手动输入模型名"
+                :placeholder="
+                  form.scope === 'OCR'
+                    ? '模型/服务名（可选，如 paddleocr）'
+                    : form.scope === 'ASR'
+                      ? '模型/服务名（可选，如 whisper-1）'
+                      : '手动输入模型名'
+                "
               />
               <select v-else v-model="form.model" class="input">
                 <option v-if="!selectableModels.length" value="">请先点右侧「获取模型」</option>
                 <option v-for="m in selectableModels" :key="m" :value="m">{{ m }}</option>
               </select>
 
-              <button class="btn btn--sm" :disabled="fetchingModels" @click="onFetchModels">
-                {{ fetchingModels ? '获取中…' : '获取模型' }}
-              </button>
-              <button class="btn btn--sm btn--ghost" @click="manualModel = !manualModel">
-                {{ manualModel ? '从列表选' : '手动输入' }}
-              </button>
+              <template v-if="form.scope === 'CHAT' || form.scope === 'EMBED'">
+                <button class="btn btn--sm" :disabled="fetchingModels" @click="onFetchModels">
+                  {{ fetchingModels ? '获取中…' : '获取模型' }}
+                </button>
+                <button class="btn btn--sm btn--ghost" @click="manualModel = !manualModel">
+                  {{ manualModel ? '从列表选' : '手动输入' }}
+                </button>
+              </template>
             </div>
             <small class="hint">
-              {{ remoteModels.length ? '已拉取 ' + remoteModels.length + ' 个可用模型' : '填好 Base URL 与 Key 后可一键拉取模型列表' }}
+              <template v-if="form.scope === 'ASR' || form.scope === 'OCR'">
+                {{ form.scope === 'OCR' ? '识图' : '语音' }}云端端点直接用这里的 Base URL（可带 API Key 与模型名）；设置页对应模式选中它即可。
+              </template>
+              <template v-else>
+                {{ remoteModels.length ? '已拉取 ' + remoteModels.length + ' 个可用模型' : '填好 Base URL 与 Key 后可一键拉取模型列表' }}
+              </template>
             </small>
           </div>
 
@@ -925,12 +971,15 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
           <div v-else class="models">
             <div v-for="c in configs" :key="c.id" class="model" @click="startEdit(c)">
               <div class="model__ico" :class="'model__ico--' + c.scope.toLowerCase()">
-                <AppIcon :name="c.scope === 'EMBED' ? 'spark' : c.scope === 'ASR' ? 'microphone' : 'card'" :size="14" />
+                <AppIcon
+                  :name="c.scope === 'EMBED' ? 'spark' : c.scope === 'ASR' ? 'microphone' : c.scope === 'OCR' ? 'image' : 'card'"
+                  :size="14"
+                />
               </div>
               <div class="model__main">
                 <div class="model__name">{{ c.name }}</div>
                 <div class="model__meta">
-                  {{ c.model }} · {{ c.apiKeyMasked }}{{ c.dim ? ' · ' + c.dim + ' 维' : '' }}
+                  {{ c.model || '—' }} · {{ c.apiKeyMasked }}{{ c.dim ? ' · ' + c.dim + ' 维' : '' }}
                 </div>
               </div>
               <span class="badge" :class="c.isDefault ? 'badge--ok' : 'badge--wait'">
@@ -1096,13 +1145,13 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
             <span class="mode-card__title">云端 API</span>
             <span v-if="asrMode === 'cloud'" class="mode-card__on">当前</span>
           </div>
-          <p class="mode-card__desc">把音频发给你配置的 ASR 端点</p>
+          <p class="mode-card__desc">用上方「模型配置」里已配好的「语音」端点转写</p>
           <ul class="mode-card__pros">
             <li>准确率更高，可以用大模型</li>
             <li>不占本地内存和算力，手机也能用</li>
-            <li>配上端点就能用，不用等模型下载</li>
+            <li>直接选已配好的配置，不用单独填 URL</li>
           </ul>
-          <div class="mode-card__cost">代价：音频会离开本机 · 需要自己配端点 · 按服务计费</div>
+          <div class="mode-card__cost">代价：音频会离开本机 · 需先在模型配置里加一套「语音」端点 · 按服务计费</div>
         </button>
 
         <button
@@ -1125,25 +1174,26 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
         </button>
       </div>
 
-      <div v-if="asrMode === 'cloud'" class="form">
+      <div v-if="asrMode === 'cloud'" class="form cloud-pick">
         <label class="field">
-          <span>ASR 端点 URL</span>
-          <input
-            v-model="asrEndpoint"
-            class="input input--mono"
-            placeholder="https://your-asr-host/transcribe"
-            :disabled="loadingAsr || savingAsr"
-          />
+          <span>语音识别配置</span>
+          <select
+            class="input"
+            :value="cloudSel.ASR ?? ''"
+            :disabled="!!savingCloud"
+            @change="onPickCloud('ASR', $event)"
+          >
+            <option value="">自动（默认 / 第一套「语音」配置）</option>
+            <option v-for="c in asrConfigs" :key="c.id" :value="c.id">{{ c.name }} · {{ c.baseUrl }}</option>
+          </select>
           <small class="hint">
-            填了才能解析音频；留空则音频只保存不转写。保存后不必重启，下一份音频即按新端点转写。
+            直接复用上方「模型配置」里用途为「语音」的配置，不再单独填 URL；都为空时音频只保存不转写。
+            <template v-if="!asrConfigs.length">
+              还没有「语音」类型的配置。
+              <button type="button" class="link-btn" @click="goCreateScope('ASR')">去新增语音配置</button>
+            </template>
           </small>
         </label>
-
-        <div class="form__actions">
-          <button class="btn btn--primary" :disabled="savingAsr || loadingAsr" @click="saveAsr">
-            {{ savingAsr ? '保存中…' : '保存' }}
-          </button>
-        </div>
       </div>
 
       <div v-else class="mode-local">
@@ -1202,12 +1252,12 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
             <span class="mode-card__title">云端 API</span>
             <span v-if="ocrMode === 'cloud'" class="mode-card__on">当前</span>
           </div>
-          <p class="mode-card__desc">把图片发给你配置的 OCR 端点识别</p>
+          <p class="mode-card__desc">用上方「模型配置」里已配好的「识图」端点识别</p>
           <ul class="mode-card__pros">
             <li>识别准确率更高，适合复杂版面</li>
             <li>不占本地算力和内存</li>
           </ul>
-          <div class="mode-card__cost">代价：图片会离开本机 · 需要自配端点 · 按服务计费</div>
+          <div class="mode-card__cost">代价：图片会离开本机 · 需先在模型配置里加一套「识图」端点 · 按服务计费</div>
         </button>
 
         <button
@@ -1227,6 +1277,28 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
           </ul>
           <div class="mode-card__cost">代价：中文语言包约 1.7 MB + 运行时约 20 MB，首次加载慢 · 准确率不如云端大模型</div>
         </button>
+      </div>
+
+      <div v-if="ocrMode === 'cloud'" class="form cloud-pick">
+        <label class="field">
+          <span>图片识别配置</span>
+          <select
+            class="input"
+            :value="cloudSel.OCR ?? ''"
+            :disabled="!!savingCloud"
+            @change="onPickCloud('OCR', $event)"
+          >
+            <option value="">自动（默认 / 第一套「识图」配置）</option>
+            <option v-for="c in ocrConfigs" :key="c.id" :value="c.id">{{ c.name }} · {{ c.baseUrl }}</option>
+          </select>
+          <small class="hint">
+            直接复用上方「模型配置」里用途为「识图」的配置；没配任何识图端点时，图片会解析失败但原文件仍保留。
+            <template v-if="!ocrConfigs.length">
+              还没有「识图」类型的配置。
+              <button type="button" class="link-btn" @click="goCreateScope('OCR')">去新增识图配置</button>
+            </template>
+          </small>
+        </label>
       </div>
 
       <p v-if="ocrMode === 'local'" class="model-state">
@@ -1293,13 +1365,37 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
             <span class="mode-card__title">云端 API</span>
             <span v-if="embeddingMode === 'cloud'" class="mode-card__on">当前</span>
           </div>
-          <p class="mode-card__desc">调用你在模型配置里配的 EMBED 端点（如 text-embedding-3-small）</p>
+          <p class="mode-card__desc">调用上方「模型配置」里用途为「向量」的端点（如 text-embedding-3-small）</p>
           <ul class="mode-card__pros">
             <li>语义检索质量更高</li>
             <li>模型可选，不占本地算力</li>
           </ul>
           <div class="mode-card__cost">代价：需要联网与 API Key · 按量计费 · 向量维度须为 1536，没配端点时自动落回本地</div>
         </button>
+      </div>
+
+      <div v-if="embeddingMode === 'cloud'" class="form cloud-pick">
+        <label class="field">
+          <span>向量模型配置</span>
+          <select
+            class="input"
+            :value="cloudSel.EMBED ?? ''"
+            :disabled="!!savingCloud"
+            @change="onPickCloud('EMBED', $event)"
+          >
+            <option value="">自动（默认 / 第一套「向量」配置）</option>
+            <option v-for="c in embedConfigs" :key="c.id" :value="c.id">
+              {{ c.name }} · {{ c.model || '—' }}{{ c.dim ? ' · ' + c.dim + ' 维' : '' }}
+            </option>
+          </select>
+          <small class="hint">
+            调用上方「模型配置」里用途为「向量」的端点（维度须为 1536）；没配端点时检索会自动落回本地。
+            <template v-if="!embedConfigs.length">
+              还没有「向量」类型的配置。
+              <button type="button" class="link-btn" @click="goCreateScope('EMBED')">去新增向量配置</button>
+            </template>
+          </small>
+        </label>
       </div>
 
       <div v-if="embeddingMode === 'semantic'" class="mode-local" style="margin-top: 10px">

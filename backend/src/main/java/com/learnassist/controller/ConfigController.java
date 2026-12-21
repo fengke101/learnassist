@@ -9,6 +9,7 @@ import com.learnassist.service.AuthService;
 import com.learnassist.support.ai.retrieve.VectorRetriever;
 import com.learnassist.support.doc.AsrEndpointHolder;
 import com.learnassist.support.doc.LocalModelDownloader;
+import com.learnassist.support.llm.CloudEndpointPicker;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -39,6 +40,7 @@ public class ConfigController {
     private final AppConfigService appConfigService;
     private final AuthService authService;
     private final LocalModelDownloader localModelDownloader;
+    private final CloudEndpointPicker cloudEndpointPicker;
 
     @Operation(summary = "读取语音识别端点")
     @GetMapping("/asr-endpoint")
@@ -185,6 +187,45 @@ public class ConfigController {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("mode", mode);
         return ApiResult.ok(m);
+    }
+
+    /* ==================== 云端模式选用的模型配置（ASR / OCR / EMBED） ==================== */
+
+    /**
+     * 云端模式直接选「模型配置」里已经配好的端点，不再单独填 URL。
+     * 返回各类型当前选中的配置 id（null = 没选，用默认/第一套）。
+     */
+    @Operation(summary = "读取云端模式选用的模型配置")
+    @GetMapping("/cloud-selection")
+    public ApiResult<Map<String, Object>> getCloudSelection() {
+        Long userId = authService.currentUserId();
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("asrConfigId", cloudEndpointPicker.selectedId(userId, CloudEndpointPicker.SCOPE_ASR));
+        m.put("ocrConfigId", cloudEndpointPicker.selectedId(userId, CloudEndpointPicker.SCOPE_OCR));
+        m.put("embedConfigId", cloudEndpointPicker.selectedId(userId, CloudEndpointPicker.SCOPE_EMBED));
+        return ApiResult.ok(m);
+    }
+
+    @Operation(summary = "保存云端模式选用的模型配置")
+    @PutMapping("/cloud-selection")
+    public ApiResult<Map<String, Object>> saveCloudSelection(@RequestBody Map<String, Object> body) {
+        Long userId = authService.currentUserId();
+        String scope = body == null || body.get("scope") == null
+                ? "" : String.valueOf(body.get("scope")).trim().toUpperCase();
+        if (!CloudEndpointPicker.supported(scope)) {
+            throw new BizException("scope 只能是 ASR / OCR / EMBED");
+        }
+        Long configId = null;
+        Object raw = body == null ? null : body.get("configId");
+        if (raw != null && !String.valueOf(raw).isBlank() && !"null".equalsIgnoreCase(String.valueOf(raw))) {
+            try {
+                configId = Long.valueOf(String.valueOf(raw).trim());
+            } catch (NumberFormatException e) {
+                throw new BizException("configId 不合法");
+            }
+        }
+        cloudEndpointPicker.select(userId, scope, configId);
+        return getCloudSelection();
     }
 
     /** 空串统一成 null，前端只判一次 */

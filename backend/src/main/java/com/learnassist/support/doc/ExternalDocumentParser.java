@@ -74,7 +74,7 @@ public abstract class ExternalDocumentParser implements DocumentParser {
                     + " 中填写后重新解析");
         }
 
-        HttpResponse<String> response = post(url, file);
+        HttpResponse<String> response = post(url, file, apiKeyFor(userId));
         String body = response.body() == null ? "" : response.body();
 
         int status = response.statusCode();
@@ -151,14 +151,24 @@ public abstract class ExternalDocumentParser implements DocumentParser {
         return endpoint.get();
     }
 
-    private HttpResponse<String> post(String url, Path file) {
+    /**
+     * 调用外部端点时的可选鉴权 Key（来自所选模型配置端点）。
+     * 有值时带 Authorization: Bearer <key>；自建的解析服务忽略该头即可。
+     */
+    protected String apiKeyFor(Long userId) {
+        return null;
+    }
+
+    private HttpResponse<String> post(String url, Path file, String apiKey) {
         HttpRequest request;
         try {
-            request = HttpRequest.newBuilder(URI.create(url))
+            HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
                     .timeout(REQUEST_TIMEOUT)
-                    .header("Content-Type", "application/octet-stream")
-                    .POST(HttpRequest.BodyPublishers.ofFile(file))
-                    .build();
+                    .header("Content-Type", "application/octet-stream");
+            if (apiKey != null && !apiKey.isBlank()) {
+                builder.header("Authorization", "Bearer " + apiKey.trim());
+            }
+            request = builder.POST(HttpRequest.BodyPublishers.ofFile(file)).build();
         } catch (Exception e) {
             throw new IllegalStateException(kind + " 端点地址无效（" + url + "）：" + e.getMessage(), e);
         }

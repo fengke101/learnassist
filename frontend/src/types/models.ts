@@ -323,7 +323,7 @@ export interface TaskItem {
   progress: number
 }
 
-export type LlmScope = 'CHAT' | 'EMBED' | 'ASR'
+export type LlmScope = 'CHAT' | 'EMBED' | 'ASR' | 'OCR'
 
 export interface LlmConfig {
   id: number
