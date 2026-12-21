@@ -183,7 +183,9 @@ public class ReviewServiceImpl implements ReviewService {
         }
         Document doc = chunk.getDocumentId() == null ? null : documentMapper.selectById(chunk.getDocumentId());
         Course course = item.getCourseId() == null ? null : courseMapper.selectById(item.getCourseId());
-        QuestionGenerator.GeneratedQuestion g = questionGenerator.generate(buildFocus(course, doc, chunk), ep);
+        // 带上已有题干让模型换一个考查角度，避免「换一题」换出一模一样的题
+        QuestionGenerator.GeneratedQuestion g = questionGenerator.generate(
+                avoidPrompt(itemId) + buildFocus(course, doc, chunk), ep);
         if (g == null) {
             throw new BizException(ErrorCode.UPSTREAM_TIMEOUT, "题目生成失败，可以稍后重试或换一个模型");
         }
@@ -461,7 +463,9 @@ public class ReviewServiceImpl implements ReviewService {
         }
         Document doc = chunk.getDocumentId() == null ? null : documentMapper.selectById(chunk.getDocumentId());
         Course course = item.getCourseId() == null ? null : courseMapper.selectById(item.getCourseId());
-        QuestionGenerator.GeneratedQuestion g = questionGenerator.generate(buildFocus(course, doc, chunk), ep);
+        // 旧固定题还在时也告诉模型换个角度，生成的新题尽量不与旧题重复
+        QuestionGenerator.GeneratedQuestion g = questionGenerator.generate(
+                avoidPrompt(item.getId()) + buildFocus(course, doc, chunk), ep);
         if (g == null) {
             return null;
         }
@@ -509,6 +513,25 @@ public class ReviewServiceImpl implements ReviewService {
         out.put("options", opts);
         // 注意：不返回 correctKey，判题在后端做
         return out;
+    }
+
+    /** 已有题目的「换个角度」提示：把最近几道题干给模型，要求不要重复 */
+    private String avoidPrompt(Long itemId) {
+        List<ReviewQuestion> olds = questionMapper.selectList(Wrappers.<ReviewQuestion>lambdaQuery()
+                .eq(ReviewQuestion::getReviewItemId, itemId)
+                .orderByDesc(ReviewQuestion::getId)
+                .last("limit 3"));
+        if (olds.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder("请换一个新的考查角度，不要与以下已有题目重复：\n");
+        for (ReviewQuestion o : olds) {
+            if (o.getStem() != null && !o.getStem().isBlank()) {
+                sb.append("- ").append(truncate(o.getStem(), 90)).append('\n');
+            }
+        }
+        sb.append('\n');
+        return sb.toString();
     }
 
     private String buildFocus(Course course, Document doc, DocumentChunk chunk) {
