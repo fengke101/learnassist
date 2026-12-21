@@ -93,7 +93,7 @@ public class VisionOcrClient {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("视觉模型请求被中断", e);
         } catch (Exception e) {
-            throw new IllegalStateException("调用视觉模型失败：" + abbreviate(e.getMessage()), e);
+            throw new IllegalStateException("调用视觉模型失败：" + describe(e), e);
         }
 
         int status = resp.statusCode();
@@ -153,6 +153,13 @@ public class VisionOcrClient {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** 连接失败时 getMessage() 常为 null（如 ConnectException），至少把异常类型带出来 */
+    private static String describe(Throwable e) {
+        String cls = e.getClass().getSimpleName();
+        String msg = e.getMessage();
+        return msg == null || msg.isBlank() ? cls : cls + "：" + msg;
     }
 
     private static String abbreviate(String s) {
