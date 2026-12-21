@@ -92,15 +92,55 @@ async function isCachedInBrowser(a: ModelAsset): Promise<boolean> {
   return false
 }
 
+/**
+ * 资源存在且体积达标？
+ *
+ * <p>不能用 HEAD + Content-Length：线上 nginx 开启了 gzip（按 Accept-Encoding 协商），
+ * 被压缩的 js/胶水文件在 HEAD 下要么没有 Content-Length、要么是压缩后的体积，
+ * 会让真实存在的资源被误判成「缺少」。
+ *
+ * <p>改为带 Range 的 GET：206 的 Content-Range 给的是未压缩总字节数；
+ * 服务端忽略 Range 返回 200 时按流数到 minBytes 即停（fetch 自动解压，数的是原文大小）。
+ */
 async function isAssetOk(a: ModelAsset): Promise<boolean> {
   if (await isCachedInBrowser(a)) return true
   try {
-    const res = await fetch(a.url, { method: 'HEAD', cache: 'no-store' })
+    const res = await fetch(a.url, {
+      headers: { Range: 'bytes=0-0' },
+      cache: 'no-store',
+    })
     if (!res.ok) return false
     const ct = (res.headers.get('content-type') ?? '').toLowerCase()
     if (ct.includes('text/html')) return false
-    const len = Number(res.headers.get('content-length') ?? '0')
-    return len >= a.minBytes
+    if (res.status === 206) {
+      const m = /\/(\d+)\s*$/.exec(res.headers.get('content-range') ?? '')
+      try {
+        await res.body?.cancel()
+      } catch {
+        /* 忽略取消失败 */
+      }
+      return m ? Number(m[1]) >= a.minBytes : true
+    }
+    const reader = res.body?.getReader()
+    if (!reader) {
+      return Number(res.headers.get('content-length') ?? '0') >= a.minBytes
+    }
+    let total = 0
+    try {
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        total += value.byteLength
+        if (total >= a.minBytes) return true
+      }
+    } finally {
+      try {
+        await reader.cancel()
+      } catch {
+        /* 忽略取消失败 */
+      }
+    }
+    return total >= a.minBytes
   } catch {
     return false
   }
