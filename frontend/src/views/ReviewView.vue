@@ -1172,6 +1172,15 @@ onMounted(() => {
   font-size: 10.5px;
 }
 
+/* 课程/学科/次数这些短标签不要被拆成“操作 / 系统”两行 */
+.queue-row__meta > span {
+  white-space: nowrap;
+}
+
+.queue-row__meta > .queue-row__pending {
+  white-space: normal;
+}
+
 .quiz__head {
   display: flex;
   align-items: center;
