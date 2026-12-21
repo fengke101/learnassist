@@ -1244,6 +1244,13 @@ onMounted(() => {
   overflow-wrap: anywhere;
 }
 
+.queue-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
 .queue-row__pending {
   color: var(--primary);
   font-size: 10.5px;
@@ -1320,6 +1327,12 @@ onMounted(() => {
     flex: 1 1 100%;
     margin-left: 0;
     text-align: left;
+  }
+
+  /* 待出题提示放不下时整行换到下一行，避免贴着右边缘溢出 */
+  .queue-row__meta > .queue-row__pending {
+    flex: 1 1 100%;
+    white-space: normal;
   }
 }
 
