@@ -251,7 +251,7 @@ onMounted(async () => {
         <div v-for="r in reviews" :key="r.id" class="row row--compact">
           <div class="row__main row__main--inline">
             <span class="row__name">{{ r.name }}</span>
-            <span class="badge badge--wait">{{ r.subject }}</span>
+            <span v-if="r.subject" class="badge badge--wait">{{ r.subject }}</span>
           </div>
           <div class="row__right">
             <span v-if="r.mastery != null" class="row__meta">掌握 {{ r.mastery }}%</span>

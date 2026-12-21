@@ -1043,4 +1043,11 @@ function resetAll() {
     background-position: -200% 0;
   }
 }
+@media (max-width: 767.98px) {
+  .doc {
+    min-height: 104px;
+    gap: 5px;
+    padding: 11px;
+  }
+}
 </style>

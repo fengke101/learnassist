@@ -210,7 +210,7 @@ const optionClass = (key: string) => {
               <div class="queue-row__main">
                 <div class="queue-row__name">{{ r.name }}</div>
                 <div class="queue-row__meta">
-                  <span class="badge badge--wait">{{ r.subject }}</span>
+                  <span v-if="r.subject" class="badge badge--wait">{{ r.subject }}</span>
                   <span v-if="r.mastery != null">掌握 {{ r.mastery }}%</span>
                   <span>第 {{ r.reviewCount }} 次</span>
                 </div>
@@ -228,7 +228,7 @@ const optionClass = (key: string) => {
         <!-- 答题 / 反馈 -->
         <div v-else-if="phase === 'answering' || phase === 'feedback'" class="quiz">
           <div class="quiz__head">
-            <span class="badge badge--wait">{{ currentItem?.subject }}</span>
+            <span v-if="currentItem?.subject" class="badge badge--wait">{{ currentItem?.subject }}</span>
             <span class="quiz__kp">{{ currentItem?.name }}</span>
           </div>
 
@@ -365,7 +365,7 @@ const optionClass = (key: string) => {
             >
               <span class="queue__idx">{{ i + 1 }}</span>
               <span class="queue__name">{{ r.name }}</span>
-              <span class="badge badge--wait">{{ r.subject }}</span>
+              <span v-if="r.subject" class="badge badge--wait">{{ r.subject }}</span>
             </div>
           </div>
         </section>
