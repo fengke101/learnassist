@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
+import ModelPickerSheet from '@/components/base/ModelPickerSheet.vue'
 import { conversationApi } from '@/api/modules/conversation'
 import { embeddingModeApi } from '@/api/modules/misc'
 import { embedText } from '@/utils/localEmbedding'
@@ -15,7 +16,17 @@ import { anchorToQuery, formatUsage, helpLevelText } from '@/utils/doc'
 import { errorText, toast } from '@/utils/feedback'
 import MarkdownIt from 'markdown-it'
 import { artifactApi } from '@/api/modules/artifact'
-import type { AiArtifact, AiToolAction, ChatMessage, Citation, Conversation, HelpLevel, LlmConfig } from '@/types/models'
+import type {
+  AiArtifact,
+  AiToolAction,
+  ChatMessage,
+  Citation,
+  Conversation,
+  HelpLevel,
+  LlmConfig,
+  ModelPickerGroup,
+  ModelPickerItem,
+} from '@/types/models'
 
 const route = useRoute()
 const router = useRouter()
@@ -256,8 +267,9 @@ function goReview() {
   void router.push('/review')
 }
 
-/* ---------------- 对话链接与思考强度 ---------------- */
-const CHAT_ENDPOINT_KEY = 'la-chat-endpoint'
+/* ---------------- 模型与推理等级（底部选择面板） ---------------- */
+const CHAT_MODEL_KEY = 'la-chat-model'
+const CHAT_LEGACY_ENDPOINT_KEY = 'la-chat-endpoint'
 const THINKING_KEY = 'la-chat-thinking'
 
 type ThinkingLevel = 'AUTO' | 'OFF' | 'HIGH' | 'MAX'
@@ -267,15 +279,16 @@ const THINKING_OPTIONS: { value: ThinkingLevel; label: string }[] = [
   { value: 'HIGH', label: '高' },
   { value: 'MAX', label: '最大' },
 ]
+const THINKING_LABELS: Record<ThinkingLevel, string> = {
+  AUTO: '自动',
+  OFF: '关闭',
+  HIGH: '高',
+  MAX: '最大',
+}
 
-function readEndpointSelection(): number | null {
-  try {
-    const raw = localStorage.getItem(CHAT_ENDPOINT_KEY)
-    const n = raw ? Number(raw) : NaN
-    return Number.isFinite(n) && n > 0 ? n : null
-  } catch {
-    return null
-  }
+interface ModelChoice {
+  endpointId: number
+  modelKey: string
 }
 
 function readThinking(): ThinkingLevel {
@@ -287,20 +300,38 @@ function readThinking(): ThinkingLevel {
   }
 }
 
-const chatLinks = ref<LlmConfig[]>([])
-/** 选中的对话链接（设置页模型配置里的链接 id）；null = 默认链接 */
-const chatEndpointId = ref<number | null>(readEndpointSelection())
-/** 思考强度：选择后随请求发给后端，映射到模型的思考开关/强度参数 */
-const thinkingLevel = ref<ThinkingLevel>(readThinking())
-
-watch(chatEndpointId, (v) => {
+function readModelChoice(): ModelChoice | null {
   try {
-    if (v == null) localStorage.removeItem(CHAT_ENDPOINT_KEY)
-    else localStorage.setItem(CHAT_ENDPOINT_KEY, String(v))
+    const raw = localStorage.getItem(CHAT_MODEL_KEY)
+    if (!raw) return null
+    const obj = JSON.parse(raw) as { endpointId?: unknown; modelKey?: unknown }
+    const id = Number(obj?.endpointId)
+    const key = typeof obj?.modelKey === 'string' ? obj.modelKey.trim() : ''
+    if (Number.isFinite(id) && id > 0 && key) return { endpointId: id, modelKey: key }
+  } catch {
+    /* 忽略损坏的本地偏好 */
+  }
+  return null
+}
+
+function persistModelChoice(v: ModelChoice | null) {
+  try {
+    if (v) localStorage.setItem(CHAT_MODEL_KEY, JSON.stringify(v))
+    else localStorage.removeItem(CHAT_MODEL_KEY)
   } catch {
     /* 忽略本地存储失败 */
   }
-})
+}
+
+const chatLinks = ref<LlmConfig[]>([])
+/** 选中的「链接 + 模型」；null = 默认链接的默认模型 */
+const choice = ref<ModelChoice | null>(readModelChoice())
+/** 推理等级：选择后随请求发给后端，映射到模型的思考开关/强度参数 */
+const thinkingLevel = ref<ThinkingLevel>(readThinking())
+/** 模型与推理等级选择面板 */
+const modelSheetOpen = ref(false)
+
+watch(choice, persistModelChoice, { deep: true })
 watch(thinkingLevel, (v) => {
   try {
     localStorage.setItem(THINKING_KEY, v)
@@ -309,12 +340,87 @@ watch(thinkingLevel, (v) => {
   }
 })
 
+/** 一条链接下的模型列表（兼容旧接口只有 model 字段的情况） */
+function modelsOf(c: LlmConfig): { model: string; vision?: boolean; isDefault?: boolean }[] {
+  if (c.models && c.models.length) return c.models
+  return c.model ? [{ model: c.model, isDefault: true }] : []
+}
+
+/** 选择面板分组：每条 CHAT 链接一组，组内是它的全部模型（可挑任意模型，不只默认） */
+const modelGroups = computed<ModelPickerGroup[]>(() => {
+  const out: ModelPickerGroup[] = []
+  for (const c of chatLinks.value) {
+    const list = modelsOf(c)
+    if (!list.length) continue
+    out.push({
+      label: c.name,
+      items: list.map((m) => ({
+        key: c.id + '::' + m.model,
+        label: m.model,
+        tags: [...(m.isDefault ? ['默认'] : []), ...(m.vision ? ['视觉'] : [])],
+        // 没手选时高亮“默认链接的默认模型”，让面板里能看到当前生效的是哪一个
+        selected: choice.value
+          ? choice.value.endpointId === c.id && choice.value.modelKey === m.model
+          : !!defaultLink.value &&
+            defaultLink.value.id === c.id &&
+            (modelsOf(defaultLink.value).find((x) => x.isDefault)?.model ?? defaultLink.value.model) ===
+              m.model,
+      })),
+    })
+  }
+  return out
+})
+
+const selectedModel = computed(() => {
+  if (!choice.value) return null
+  const link = chatLinks.value.find((c) => c.id === choice.value!.endpointId)
+  if (!link) return null
+  const m = modelsOf(link).find((x) => x.model === choice.value!.modelKey)
+  return m ? { link, model: m } : null
+})
+/** 没手选时展示默认链接的默认模型，让按钮上直接看到当前用的模型 */
+const defaultLink = computed(() => chatLinks.value.find((c) => c.isDefault) ?? chatLinks.value[0] ?? null)
+const pickerButtonText = computed(
+  () => selectedModel.value?.model.model || defaultLink.value?.model || '选择模型',
+)
+const pickerButtonSub = computed(
+  () => selectedModel.value?.link.name || (defaultLink.value ? '默认链接' : '未配置链接'),
+)
+const thinkingLabel = computed(() => THINKING_LABELS[thinkingLevel.value])
+
+function onPickModel(it: ModelPickerItem) {
+  const sep = it.key.indexOf('::')
+  if (sep <= 0) return
+  const id = Number(it.key.slice(0, sep))
+  const modelKey = it.key.slice(sep + 2)
+  if (!Number.isFinite(id) || id <= 0 || !modelKey) return
+  choice.value = { endpointId: id, modelKey }
+  modelSheetOpen.value = false
+}
+
 async function loadChatLinks() {
   try {
     const list = await llmConfigApi.list()
     chatLinks.value = list.filter((c) => c.scope === 'CHAT')
-    if (chatEndpointId.value != null && !chatLinks.value.some((c) => c.id === chatEndpointId.value)) {
-      chatEndpointId.value = null
+    // 兼容上一版只记了「链接 id」的偏好：迁移成该链接的默认模型
+    try {
+      const legacy = localStorage.getItem(CHAT_LEGACY_ENDPOINT_KEY)
+      if (legacy && !localStorage.getItem(CHAT_MODEL_KEY)) {
+        const id = Number(legacy)
+        const link = chatLinks.value.find((c) => c.id === id)
+        const def = link ? modelsOf(link).find((m) => m.isDefault)?.model ?? link.model : ''
+        if (link && def) choice.value = { endpointId: link.id, modelKey: def }
+      }
+      localStorage.removeItem(CHAT_LEGACY_ENDPOINT_KEY)
+    } catch {
+      /* 忽略 */
+    }
+    // 已保存的模型被删掉/改名 → 回退到默认链接
+    if (choice.value) {
+      const link = chatLinks.value.find((c) => c.id === choice.value!.endpointId)
+      if (!link || !modelsOf(link).some((m) => m.model === choice.value!.modelKey)) {
+        choice.value = null
+      }
     }
   } catch {
     chatLinks.value = []
@@ -425,7 +531,8 @@ async function onSend() {
         content,
         helpLevel.value ?? undefined,
         presetId.value,
-        chatEndpointId.value,
+        choice.value?.endpointId ?? null,
+        choice.value?.modelKey ?? null,
         thinkingLevel.value,
       )
       localMessages.value.push(reply)
@@ -493,7 +600,8 @@ async function sendWithStream(cid: number, content: string) {
       onToolCall,
       queryVector,
       onAiEvent,
-      chatEndpointId.value,
+      choice.value?.endpointId ?? null,
+      choice.value?.modelKey ?? null,
       thinkingLevel.value,
     )
     toolStatus.value = ''
@@ -558,22 +666,18 @@ function openCitation(c: Citation) {
         </select>
       </div>
 
-      <div class="chat__mode chat__mode--inline">
-        <span>链接</span>
-        <select v-model="chatEndpointId" class="sel" title="这次对话使用哪条模型链接（在上方模型配置里配置）">
-          <option :value="null">默认链接</option>
-          <option v-for="c in chatLinks" :key="c.id" :value="c.id">
-            {{ c.name }} · {{ c.model || '—' }}
-          </option>
-        </select>
-      </div>
-
-      <div class="chat__mode chat__mode--inline">
-        <span>思考</span>
-        <select v-model="thinkingLevel" class="sel" title="思考强度（适用支持思考参数的模型，如 DeepSeek）">
-          <option v-for="t in THINKING_OPTIONS" :key="t.value" :value="t.value">{{ t.label }}</option>
-        </select>
-      </div>
+      <button
+        type="button"
+        class="chat__pick"
+        title="选择模型与推理等级"
+        @click="modelSheetOpen = true"
+      >
+        <AppIcon name="spark" :size="12" class="chat__pick-ico" />
+        <span class="chat__pick-text">{{ pickerButtonText }}</span>
+        <span class="chat__pick-sub">{{ pickerButtonSub }}</span>
+        <span class="chat__pick-level">{{ thinkingLabel }}</span>
+        <AppIcon name="chevron-down" :size="12" class="chat__pick-caret" />
+      </button>
 
       <div class="help-slider" :class="{ 'is-locked': helpLevelLocked }"
            :title="helpLevelLocked ? '当前预设已指定帮助强度，切换预设可恢复手动调节' : ''">
@@ -771,6 +875,40 @@ function openCitation(c: Citation) {
         <div class="amodal__body" v-html="artifactModal.html" />
       </div>
     </div>
+
+    <!-- 模型与推理等级选择面板：搜索 / 按链接分组的模型 / 推理等级 -->
+    <ModelPickerSheet
+      v-model:open="modelSheetOpen"
+      title="模型与推理等级"
+      :groups="modelGroups"
+      search-placeholder="搜索模型…"
+      empty-text="还没有可选的对话模型，请先到设置页添加模型链接"
+      @pick="onPickModel"
+    >
+      <template #top>
+        <div class="tune">
+          <div class="tune__label">推理等级</div>
+          <div class="tune__opts">
+            <button
+              v-for="t in THINKING_OPTIONS"
+              :key="t.value"
+              type="button"
+              class="tune__opt"
+              :class="{ 'is-active': thinkingLevel === t.value }"
+              @click="thinkingLevel = t.value"
+            >
+              {{ t.label }}
+            </button>
+          </div>
+          <div class="tune__hint">
+            推理等级仅对支持思考参数的模型生效（如 DeepSeek）；选「自动」不额外传参数
+          </div>
+        </div>
+      </template>
+      <template #footer>
+        <span class="sheet-hint">模型来自设置页的模型链接；点模型即切换，下次对话继续沿用</span>
+      </template>
+    </ModelPickerSheet>
   </div>
 </template>
 
@@ -1623,5 +1761,124 @@ function openCitation(c: Citation) {
   .amodal { padding: 10px; }
   .amodal__box { max-height: 86vh; }
   .amodal__body { padding: 12px 12px; }
+}
+/* ---------- 对话页：模型与推理等级选择按钮 / 面板内推理等级 ---------- */
+.chat__pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 300px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 11.5px;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:hover {
+    border-color: var(--primary-soft2);
+    background: var(--primary-soft);
+  }
+}
+
+.chat__pick-ico {
+  flex: 0 0 auto;
+  color: var(--primary);
+}
+
+.chat__pick-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.chat__pick-sub {
+  min-width: 0;
+  max-width: 92px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.chat__pick-level {
+  flex: 0 0 auto;
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.chat__pick-caret {
+  flex: 0 0 auto;
+  color: var(--muted);
+  transform: rotate(180deg);
+}
+
+@media (max-width: 767.98px) {
+  .chat__pick {
+    max-width: 216px;
+  }
+
+  .chat__pick-sub {
+    display: none;
+  }
+}
+
+.tune {
+  margin: 2px 8px 8px;
+  padding: 10px 10px 9px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--sunken);
+}
+
+.tune__label {
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.tune__opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tune__opt {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-family: inherit;
+  cursor: pointer;
+
+  &.is-active {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-weight: 700;
+  }
+}
+
+.tune__hint {
+  margin-top: 7px;
+  font-size: 10.5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.sheet-hint {
+  flex: 1;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.5;
 }
 </style>

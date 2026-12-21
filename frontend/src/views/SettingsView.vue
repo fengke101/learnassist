@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import AppIcon from '@/components/base/AppIcon.vue'
+import ModelPickerSheet from '@/components/base/ModelPickerSheet.vue'
 import { llmConfigApi } from '@/api/modules/llmConfig'
 import {
   cloudConfigApi,
@@ -33,6 +34,8 @@ import type {
   LlmConfig,
   LlmParam,
   LlmScope,
+  ModelPickerGroup,
+  ModelPickerItem,
   ProviderPreset,
   RemoteModel,
 } from '@/types/models'
@@ -77,8 +80,6 @@ const form = reactive({
   /** 默认模型（必须是 models 之一） */
   defaultModel: '',
 })
-const modelDraft = ref('')
-
 const pickedPreset = computed(() => presets.value.find((p) => p.key === picked.value) ?? null)
 
 /** 厂商预设里某用途的候选模型：语音/识图端点不靠模型列表，直接填服务/模型名 */
@@ -91,29 +92,58 @@ function modelsForScope(p: ProviderPreset | null | undefined, scope: LlmScope): 
 
 const modelOptions = computed(() => modelsForScope(pickedPreset.value, form.scope))
 
-/** 模型输入建议：拉回来的模型 + 厂商预设里的 */
-const modelSuggestions = computed(() => {
-  const out: string[] = []
-  for (const m of remoteModels.value) out.push(m.id)
-  for (const m of modelOptions.value) if (!out.includes(m)) out.push(m)
-  return out
+/** 底部选择面板是否打开（链接编辑里挑模型） */
+const pickerOpen = ref(false)
+/** 已保存的 API Key 是否明文显示（编辑回填后默认隐藏） */
+const showKey = ref(false)
+/** 正在向后端读取这条链接已保存的 Key（编辑回填） */
+const loadingKey = ref(false)
+
+/** 模型选择面板的分组：当前厂商预设；服务商拉回来的按 ownedBy 分组；自定义模型也列出来方便取消 */
+const pickerGroups = computed<ModelPickerGroup[]>(() => {
+  const groups: ModelPickerGroup[] = []
+  const seen = new Set<string>()
+  const mk = (model: string): ModelPickerItem => ({
+    key: model,
+    label: model,
+    selected: form.models.some((m) => m.model === model),
+  })
+  const presetModels = modelOptions.value.filter((m) => !seen.has(m))
+  if (presetModels.length) {
+    presetModels.forEach((m) => seen.add(m))
+    groups.push({
+      label: (pickedPreset.value?.name ?? '当前厂商') + ' · 预设模型',
+      items: presetModels.map(mk),
+    })
+  }
+  const remoteBy = new Map<string, string[]>()
+  for (const m of remoteModels.value) {
+    if (seen.has(m.id)) continue
+    seen.add(m.id)
+    const key = m.ownedBy || '服务商返回的模型'
+    if (!remoteBy.has(key)) remoteBy.set(key, [])
+    remoteBy.get(key)!.push(m.id)
+  }
+  for (const [label, ids] of remoteBy) {
+    groups.push({ label, items: ids.map(mk) })
+  }
+  const extra = form.models.map((m) => m.model).filter((m) => !seen.has(m))
+  if (extra.length) {
+    groups.push({ label: '已在链接里的自定义模型', items: extra.map(mk) })
+  }
+  return groups
 })
-/** 还没加进链接的候选（快捷添加） */
-const quickModels = computed(() =>
-  modelSuggestions.value.filter((m) => !form.models.some((x) => x.model === m)),
-)
 
 /** 按模型名猜是否视觉模型（已知视觉模型如 gpt-4o；拿不准的由用户勾选） */
 function guessVision(model: string): boolean {
   return /(gpt-4o|gpt-4\.1|gpt-5|o[34]-|vision|omni|qvq|glm-4v|-vl\b)/i.test(model)
 }
 
-function addModel(name?: string) {
-  const raw = (name ?? modelDraft.value).trim()
+function addModel(name: string) {
+  const raw = name.trim()
   if (!raw) return
   if (form.models.some((m) => m.model === raw)) {
     toast.info('模型「' + raw + '」已经在链接里了')
-    modelDraft.value = ''
     return
   }
   if (form.models.length >= 30) {
@@ -122,7 +152,22 @@ function addModel(name?: string) {
   }
   form.models.push({ model: raw, vision: guessVision(raw) })
   if (!form.defaultModel) form.defaultModel = raw
-  modelDraft.value = ''
+}
+
+/** 选择面板里点一项：已添加就取消，未添加就加进链接 */
+function onPickerPick(it: ModelPickerItem) {
+  const idx = form.models.findIndex((m) => m.model === it.key)
+  if (idx >= 0) removeModel(idx)
+  else addModel(it.key)
+}
+
+/** 搜索没有精确匹配时，把搜索词当自定义模型名添加 */
+function onPickerCustom(name: string) {
+  if (form.models.some((m) => m.model === name)) {
+    toast.info('模型「' + name + '」已经在链接里了')
+    return
+  }
+  addModel(name)
 }
 
 function removeModel(i: number) {
@@ -182,10 +227,12 @@ const saving = ref(false)
 function startCreate() {
   editingId.value = null
   form.apiKey = ''
+  showKey.value = false
+  loadingKey.value = false
+  pickerOpen.value = false
   form.isDefault = false
   form.models = []
   form.defaultModel = ''
-  modelDraft.value = ''
   params.value = []
   remoteModels.value = []
   testResult.value = null
@@ -202,17 +249,17 @@ function startCreate() {
   }
 }
 
-function startEdit(c: LlmConfig) {
+async function startEdit(c: LlmConfig) {
   editingId.value = c.id
+  pickerOpen.value = false
+  showKey.value = false
   form.name = c.name
   form.scope = c.scope
   form.baseUrl = c.baseUrl
-  form.apiKey = ''
   form.isDefault = !!c.isDefault
   const list = c.models?.length ? c.models : c.model ? [{ model: c.model, isDefault: true, vision: false }] : []
   form.models = list.map((m) => ({ model: m.model, vision: !!m.vision }))
   form.defaultModel = list.find((m) => m.isDefault)?.model ?? list[0]?.model ?? ''
-  modelDraft.value = ''
   remoteModels.value = []
   testResult.value = null
   testError.value = ''
@@ -222,6 +269,19 @@ function startEdit(c: LlmConfig) {
     key,
     value: String(value),
   }))
+
+  // 编辑时回填已保存的 API Key（仅本人可读；列表接口仍然只给掩码）
+  form.apiKey = ''
+  loadingKey.value = true
+  const expectId = c.id
+  try {
+    const key = await llmConfigApi.revealKey(c.id)
+    if (editingId.value === expectId) form.apiKey = key || ''
+  } catch {
+    // 读取失败就留空：留空保存表示不改原密钥
+  } finally {
+    if (editingId.value === expectId) loadingKey.value = false
+  }
 }
 
 async function onSave() {
@@ -264,7 +324,7 @@ async function onSave() {
       editingId.value ?? undefined,
     )
     toast.success(editingId.value ? '链接已更新' : '链接已保存（相同 Base URL 与 Key 的模型会自动合并到同一条链接）')
-    form.apiKey = ''
+    if (editingId.value == null) form.apiKey = ''
     await reloadConfigs()
     void loadCloudSelection()
   } catch (e) {
@@ -336,7 +396,7 @@ async function onFetchModels() {
       toast.info('该地址没有返回可用模型')
       return
     }
-    toast.success('已获取 ' + list.length + ' 个模型，可点下方快捷添加')
+    toast.success('已获取 ' + list.length + ' 个模型，可在选择面板里挑选')
   } catch (e) {
     toast.error(errorText(e))
   } finally {
@@ -919,10 +979,29 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
           <label class="field">
             <span>API Key</span>
             <div class="key-wrap">
-              <input v-model="form.apiKey" type="password" class="input input--mono" placeholder="sk-…" />
+              <input
+                v-model="form.apiKey"
+                :type="showKey ? 'text' : 'password'"
+                class="input input--mono"
+                :placeholder="loadingKey ? '正在读取已保存的密钥…' : 'sk-…'"
+                autocomplete="off"
+              />
+              <button
+                type="button"
+                class="key-eye"
+                :title="showKey ? '隐藏密钥' : '显示密钥'"
+                @click="showKey = !showKey"
+              >
+                {{ showKey ? '隐藏' : '显示' }}
+              </button>
               <span class="key-badge"><AppIcon name="shield" :size="11" />已加密</span>
             </div>
-            <small class="hint">密钥使用 AES-256-GCM 加密存储，仅在调用时于内存解密</small>
+            <small class="hint">
+              <template v-if="editingId != null">
+                编辑时已回填保存的密钥（仅本人可见，可修改）；{{ loadingKey ? '正在读取…' : '清空后保存则保持原密钥不变。' }}
+              </template>
+              <template v-else>密钥使用 AES-256-GCM 加密存储，仅在调用时于内存解密</template>
+            </small>
           </label>
 
           <div class="field">
@@ -947,43 +1026,20 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
               </div>
             </div>
             <div v-else class="params-empty">
-              还没有模型；在下面输入模型名或点快捷模型添加。
+              还没有模型；点下方「选择模型」从列表挑，或搜索后添加自定义模型。
             </div>
 
-            <div class="model-row">
-              <input
-                v-model="modelDraft"
-                class="input input--mono"
-                list="model-suggest-list"
-                :placeholder="
-                  form.scope === 'OCR'
-                    ? '模型/服务名（可选，如 paddleocr）'
-                    : form.scope === 'ASR'
-                      ? '模型/服务名（可选，如 whisper-1）'
-                      : '输入模型名，如 deepseek-flash / gpt-4o'
-                "
-                @keydown.enter.prevent="addModel()"
-              />
-              <datalist id="model-suggest-list">
-                <option v-for="m in modelSuggestions" :key="m" :value="m" />
-              </datalist>
-              <button class="btn btn--sm" :disabled="!modelDraft.trim()" @click="addModel()">添加模型</button>
-              <button class="btn btn--sm btn--ghost" :disabled="fetchingModels" @click="onFetchModels">
-                {{ fetchingModels ? '获取中…' : '获取模型列表' }}
+            <div class="pick-row">
+              <button type="button" class="btn btn--sm" @click="pickerOpen = true">
+                <AppIcon name="plus" :size="12" /> 选择模型
               </button>
-            </div>
-
-            <div v-if="quickModels.length" class="mquick">
-              <span class="hint">快捷添加：</span>
-              <button
-                v-for="m in quickModels.slice(0, 8)"
-                :key="m"
-                type="button"
-                class="chip"
-                @click="addModel(m)"
-              >
-                + {{ m }}
-              </button>
+              <span class="hint">
+                {{
+                  form.scope === 'ASR' || form.scope === 'OCR'
+                    ? '语音/识图端点模型可留空；也可挑一个名字方便识别'
+                    : '从厂商预设或服务商返回的模型里挑；搜索没有匹配时可添加自定义模型名'
+                }}
+              </span>
             </div>
 
             <small class="hint">
@@ -1637,6 +1693,27 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
         </div>
       </div>
     </section>
+
+    <!-- 模型选择面板（底部弹出）：搜索 / 分组 / 勾选多模型 / 自定义模型 -->
+    <ModelPickerSheet
+      v-model:open="pickerOpen"
+      title="选择模型"
+      :groups="pickerGroups"
+      search-placeholder="搜索模型…"
+      allow-custom
+      custom-prefix="添加自定义模型"
+      @pick="onPickerPick"
+      @custom="onPickerCustom"
+    >
+      <template #footer>
+        <button type="button" class="btn btn--sm btn--ghost" :disabled="fetchingModels" @click="onFetchModels">
+          {{ fetchingModels ? '获取中…' : remoteModels.length ? '重新获取服务商模型' : '从服务商获取模型列表' }}
+        </button>
+        <button type="button" class="btn btn--sm" @click="pickerOpen = false">
+          完成（已选 {{ form.models.length }}）
+        </button>
+      </template>
+    </ModelPickerSheet>
 
   </div>
 </template>
@@ -2584,6 +2661,44 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
     > input {
       flex: 1 1 100%;
     }
+  }
+}
+
+/* ---------- 模型选择面板触发行 / 密钥显示切换 ---------- */
+.pick-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  .hint {
+    flex: 1;
+    min-width: 160px;
+    line-height: 1.5;
+  }
+}
+
+.key-wrap .input {
+  padding-right: 116px;
+}
+
+.key-eye {
+  position: absolute;
+  right: 62px;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--primary);
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--sunken);
   }
 }
 </style>

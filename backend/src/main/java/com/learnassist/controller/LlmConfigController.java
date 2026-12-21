@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 模型配置接口。路径与前端 api/modules/llmConfig.ts 一一对应。
@@ -66,6 +67,12 @@ public class LlmConfigController {
     public ApiResult<Void> remove(@PathVariable Long id) {
         service.remove(id, authService.currentUserId());
         return ApiResult.ok();
+    }
+
+    @Operation(summary = "读取已保存的 API Key（编辑回填，仅本人）")
+    @PostMapping("/{id}/api-key")
+    public ApiResult<Map<String, String>> apiKey(@PathVariable Long id) {
+        return ApiResult.ok(Map.of("apiKey", service.apiKey(id, authService.currentUserId())));
     }
 
     @Operation(summary = "测试已保存的配置")

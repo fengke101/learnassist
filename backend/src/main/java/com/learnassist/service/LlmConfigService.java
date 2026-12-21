@@ -31,6 +31,9 @@ public interface LlmConfigService {
 
     void remove(Long id, Long userId);
 
+    /** 编辑回填用：读取当前用户这条链接已保存的明文 API Key（仅本人） */
+    String apiKey(Long id, Long userId);
+
     /** 测试已保存的配置 */
     ConnectionTestVO test(Long id, Long userId);
 

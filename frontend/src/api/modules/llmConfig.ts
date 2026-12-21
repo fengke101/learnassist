@@ -154,6 +154,22 @@ export const llmConfigApi = {
     })
   },
 
+  /**
+   * 编辑回填：读取已保存的 API Key。
+   * 列表接口只给掩码；只有点开编辑这一条时才单独向后端要明文（仅本人）。
+   */
+  revealKey(id: number): Promise<string> {
+    return pick<string>({
+      mock: () => 'sk-mock-demo-key-9f2a',
+      empty: () => {
+        throw new Error('后端尚未就绪，无法读取密钥')
+      },
+      api: () =>
+        http.post<{ apiKey: string }>(`/api/llm-configs/${id}/api-key`).then((r) => r.apiKey ?? ''),
+      delay: 180,
+    })
+  },
+
   /** 测试连接 */
   test(id: number): Promise<ConnectionTestResult> {
     return pick<ConnectionTestResult>({

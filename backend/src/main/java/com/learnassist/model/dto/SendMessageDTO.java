@@ -24,6 +24,9 @@ public class SendMessageDTO {
     /** 对话页选择的「链接」(llm_endpoint.id，scope=CHAT)；空 = 用户默认链接 */
     private Long endpointId;
 
+    /** 对话页选的模型名（须属于 endpointId 对应链接；空 = 该链接的默认模型） */
+    private String modelKey;
+
     /** 思考强度：AUTO / OFF / HIGH / MAX；空 = AUTO */
     private String thinkingLevel;
 }

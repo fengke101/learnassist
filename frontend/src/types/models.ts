@@ -355,6 +355,21 @@ export interface LlmConfig {
   extraParams?: Record<string, string | number | boolean>
 }
 
+/* ==================== 底部模型选择面板 ==================== */
+
+export interface ModelPickerItem {
+  key: string
+  label: string
+  sublabel?: string
+  tags?: string[]
+  selected?: boolean
+}
+
+export interface ModelPickerGroup {
+  label: string
+  items: ModelPickerItem[]
+}
+
 export interface ProviderPreset {
   key: string
   name: string

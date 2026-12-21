@@ -448,6 +448,18 @@ public class LlmConfigServiceImpl extends ServiceImpl<LlmEndpointMapper, LlmEndp
         log.info("模型配置已删除 endpoint#{}", id);
     }
 
+    /** 编辑回填用：仅本人可读，返回已保存的明文 Key（列表接口仍然只给掩码） */
+    @Override
+    public String apiKey(Long id, Long userId) {
+        LlmEndpoint endpoint = getOwned(id, userId);
+        try {
+            return cipher.decrypt(endpoint.getApiKeyCipher(), endpoint.getApiKeyIv(), endpoint.getApiKeyTag());
+        } catch (Exception e) {
+            log.warn("读取已保存密钥失败 endpoint#{}：{}", id, e.getClass().getSimpleName());
+            throw new BizException("密钥无法解密，请重新填写 API Key 后保存");
+        }
+    }
+
     /* ==================== 连接测试与模型列表 ==================== */
 
     @Override

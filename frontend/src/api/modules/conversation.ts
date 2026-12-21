@@ -30,6 +30,7 @@ export const conversationApi = {
     helpLevel?: HelpLevel,
     presetId?: number | null,
     endpointId?: number | null,
+    modelKey?: string | null,
     thinkingLevel?: string,
   ): Promise<ChatMessage> {
     return pick<ChatMessage>({
@@ -50,6 +51,7 @@ export const conversationApi = {
           helpLevel,
           presetId,
           endpointId: endpointId ?? null,
+          modelKey: modelKey ?? null,
           thinkingLevel: thinkingLevel ?? null,
         }),
       delay: 700,
@@ -71,11 +73,12 @@ export const conversationApi = {
     queryVector?: number[],
     onAiEvent?: (ev: unknown) => void,
     endpointId?: number | null,
+    modelKey?: string | null,
     thinkingLevel?: string,
   ): Promise<ChatMessage> {
     if (DATA_SOURCE !== 'api') {
       const msg = await conversationApi.send(
-        conversationId, content, helpLevel, presetId, endpointId, thinkingLevel,
+        conversationId, content, helpLevel, presetId, endpointId, modelKey, thinkingLevel,
       )
       onDelta(msg.content)
       return msg
@@ -92,6 +95,7 @@ export const conversationApi = {
         presetId,
         queryVector,
         endpointId: endpointId ?? null,
+        modelKey: modelKey ?? null,
         thinkingLevel: thinkingLevel ?? null,
       },
       {
