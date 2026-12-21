@@ -8,11 +8,14 @@ interface RailItem {
   icon: string
   to: string
   match: string
+  /** 只在桌面左侧栏显示（移动端底部 8 格不放课程，从复习页/顶栏进入） */
+  hideMobile?: boolean
 }
 
 const items: RailItem[] = [
   { label: '工作台', icon: 'home', to: '/', match: 'home' },
   { label: '文档', icon: 'docs', to: '/docs', match: 'docs' },
+  { label: '课程', icon: 'folder', to: '/courses', match: 'courses', hideMobile: true },
   { label: '对话', icon: 'chat', to: '/chat', match: 'chat' },
   { label: '复习', icon: 'review', to: '/review', match: 'review' },
   { label: '统计', icon: 'stats', to: '/stats', match: 'stats' },
@@ -46,7 +49,7 @@ const isActive = (m: string) => route.name === m
       :key="it.match"
       :to="it.to"
       class="rail__item"
-      :class="{ 'is-active': isActive(it.match) }"
+      :class="{ 'is-active': isActive(it.match), 'rail__item--hide-mobile': it.hideMobile }"
     >
       <AppIcon :name="it.icon" :size="19" />
       <span>{{ it.label }}</span>
@@ -183,7 +186,8 @@ const isActive = (m: string) => route.name === m
     }
 
     /* 底部横排只放 8 格，帮助挪到顶栏「更多」浮层，避免 390 宽下把最后一格挤出屏幕 */
-    &__item--help {
+    &__item--help,
+    &__item--hide-mobile {
       display: none;
     }
 

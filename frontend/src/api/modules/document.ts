@@ -110,7 +110,7 @@ export const documentApi = {
     return pick({
       mock: () => MOCK_COURSES,
       empty: () => [],
-      api: () => http.get<Course[]>('/api/documents/courses'),
+      api: () => http.get<Course[]>('/api/courses'),
       delay: 160,
     })
   },
@@ -183,6 +183,7 @@ export const documentApi = {
         const form = new FormData()
         form.append('file', file)
         if (options.transcript) form.append('transcript', options.transcript)
+        if (options.courseId != null) form.append('courseId', String(options.courseId))
         return http.post<DocumentItem>('/api/documents/upload', form, {
           headers: { 'Content-Type': 'multipart/form-data' },
           onUploadProgress: (e) => {

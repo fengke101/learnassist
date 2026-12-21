@@ -17,6 +17,9 @@ public class ReviewItem {
 
     private Long userId;
 
+    /** 所属课程（课程题库）；为空表示未归课程 */
+    private Long courseId;
+
     private Long documentId;
 
     private Long chunkId;

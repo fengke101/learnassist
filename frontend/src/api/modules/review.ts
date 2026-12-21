@@ -12,18 +12,30 @@ function sortMock(rows: ReviewItem[], sort: ReviewSortKey): ReviewItem[] {
   return copy
 }
 
+export interface GenerateReviewResult {
+  courseId: number
+  courseName: string
+  generated: number
+  failed: number
+  itemIds: number[]
+}
+
 export const reviewApi = {
-  /** 待复习队列。sort 决定排序方式，与列表上的下拉框对应 */
-  queue(sort: ReviewSortKey = 'mastery'): Promise<ReviewItem[]> {
+  /**
+   * 待复习队列（带课程/资料来源）。sort 决定排序方式；
+   * courseId 可选：不传 = 全部，0 = 未归课程，>0 = 指定课程。
+   */
+  queue(sort: ReviewSortKey = 'mastery', courseId?: number | null): Promise<ReviewItem[]> {
     return pick({
       mock: () => sortMock(MOCK_REVIEWS, sort),
       empty: () => [],
-      api: () => http.get<ReviewItem[]>('/api/review/queue', { sort }),
+      api: () =>
+        http.get<ReviewItem[]>('/api/review/queue', courseId != null ? { sort, courseId } : { sort }),
       delay: 180,
     })
   },
 
-  /** 取某个知识点的题目 */
+  /** 取某个知识点的题目（后端优先模型按资料生成的题；旧固定题会现场重新生成） */
   question(itemId: number): Promise<ReviewQuestion> {
     return pick<ReviewQuestion>({
       mock: () => {
@@ -39,8 +51,27 @@ export const reviewApi = {
     })
   },
 
-  /** 提交答案，后端判定并返回解析 */
-  answer(itemId: number, chosenKey: string): Promise<AnswerResult> {
+  /** 换一题：按关联资料重新生成一道单选题 */
+  regenerateQuestion(itemId: number): Promise<ReviewQuestion> {
+    return pick<ReviewQuestion>({
+      mock: () => {
+        const found = MOCK_QUESTIONS[itemId]
+        if (!found) throw new Error('这个知识点还没有题目')
+        return { ...found, id: found.id + 1000, stem: found.stem + '（换一题）' }
+      },
+      empty: () => {
+        throw new Error('后端尚未就绪，无法换题')
+      },
+      api: () =>
+        http.post<ReviewQuestion>(`/api/review/items/${itemId}/question/regenerate`, undefined, {
+          timeout: 60_000,
+        }),
+      delay: 400,
+    })
+  },
+
+  /** 提交答案，后端判定并返回解析；questionId 指定按展示的那道题判分 */
+  answer(itemId: number, chosenKey: string, questionId?: number | null): Promise<AnswerResult> {
     return pick<AnswerResult>({
       mock: () => {
         const q = MOCK_QUESTIONS[itemId]
@@ -57,8 +88,42 @@ export const reviewApi = {
         throw new Error('后端尚未就绪，无法判题')
       },
       api: () =>
-        http.post<AnswerResult>(`/api/review/items/${itemId}/answer`, { chosenKey }),
+        http.post<AnswerResult>(`/api/review/items/${itemId}/answer`, {
+          chosenKey,
+          questionId: questionId ?? null,
+        }),
       delay: 320,
+    })
+  },
+
+  /** 按课程资料 AI 生成复习题（写入课程题库） */
+  generate(courseId: number, count = 3): Promise<GenerateReviewResult> {
+    return pick<GenerateReviewResult>({
+      mock: () => ({
+        courseId,
+        courseName: '模拟课程',
+        generated: count,
+        failed: 0,
+        itemIds: [],
+      }),
+      empty: () => {
+        throw new Error('后端尚未就绪，无法生成复习题')
+      },
+      api: () =>
+        http.post<GenerateReviewResult>('/api/review/generate', { courseId, count }, { timeout: 120_000 }),
+      delay: 800,
+    })
+  },
+
+  /** 移除一个复习项及其题目（课程题库管理/清理用） */
+  removeItem(itemId: number): Promise<void> {
+    return pick<void>({
+      mock: () => undefined,
+      empty: () => {
+        throw new Error('后端尚未就绪，无法移除复习项')
+      },
+      api: () => http.del<void>(`/api/review/items/${itemId}`),
+      delay: 220,
     })
   },
 

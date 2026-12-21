@@ -42,6 +42,61 @@ export interface Course {
   id: number
   name: string
   docCount: number
+  color?: string | null
+  /** 对话组里的对话数 */
+  conversationCount?: number
+  /** 题库（课程复习项）数量 */
+  itemCount?: number
+  /** 已有 AI 生成题目的复习项数量 */
+  questionReadyCount?: number
+  /** 到期/待复习的复习项数量 */
+  dueCount?: number
+  /** 课程题库平均掌握度 0-100 */
+  masteryAvg?: number
+  createdAt?: string
+}
+
+export interface CourseDocRef {
+  id: number
+  title: string
+  docType?: DocType
+  status?: DocStatus
+  chunkCount?: number
+  updatedAt?: string
+  courseId?: number | null
+}
+
+export interface CourseConvRef {
+  id: number
+  title: string
+  messageCount?: number
+  sourceDocTitle?: string | null
+  updatedAt?: string
+}
+
+export interface CourseReviewItemRef {
+  id: number
+  name: string
+  subject?: string | null
+  mastery?: number
+  reviewCount?: number
+  dueLabel?: string | null
+  documentId?: number | null
+  documentTitle?: string | null
+  chunkId?: number | null
+  /** 是否已有 AI 按资料生成的题目 */
+  questionReady?: boolean
+}
+
+/** 课程详情：资料组 + 对话组 + 题库 + 可添加的候选 */
+export interface CourseDetail extends Course {
+  documents: CourseDocRef[]
+  conversations: CourseConvRef[]
+  reviewItems: CourseReviewItemRef[]
+  candidates: {
+    documents: CourseDocRef[]
+    conversations: CourseConvRef[]
+  }
 }
 
 /** 文档列表排序方式 */
@@ -138,6 +193,16 @@ export interface ReviewItem {
   mastery?: number
   /** 下次到期时间标签 */
   dueLabel?: string
+  /** 来源：所属课程（为空=未归课程） */
+  courseId?: number | null
+  courseName?: string | null
+  /** 来源：资料 */
+  documentId?: number | null
+  documentTitle?: string | null
+  chunkId?: number | null
+  /** 是否已有 AI 生成的题目（false=首次作答时现场生成） */
+  questionReady?: boolean
+  dueNow?: boolean
 }
 
 /** 待复习列表的排序方式 */
@@ -170,6 +235,8 @@ export interface UploadOptions {
   onProgress?: (percent: number) => void
   /** 浏览器本地 ASR 的预转写（JSON 字符串：{durationMs, segments:[{startMs,endMs,text}]}） */
   transcript?: string
+  /** 上传时直接归入的课程（当前文档库筛选了某门课程时带上） */
+  courseId?: number
 }
 
 /** 学习统计的时间范围 */
@@ -462,6 +529,10 @@ export interface AnswerResult {
   correct: boolean
   correctKey: string
   explanation: string
+  /** 本次作答后该知识点的掌握度 */
+  mastery?: number
+  /** 判分的题目 id */
+  questionId?: number
   /** 本次作答前系统给到的帮助等级 */
   helpLevel?: HelpLevel
 }

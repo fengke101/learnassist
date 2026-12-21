@@ -3,12 +3,18 @@ package com.learnassist.service.impl;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.learnassist.common.exception.BizException;
 import com.learnassist.common.exception.ErrorCode;
+import com.learnassist.mapper.CourseMapper;
+import com.learnassist.mapper.DocumentChunkMapper;
+import com.learnassist.mapper.DocumentMapper;
 import com.learnassist.mapper.HelpEventMapper;
 import com.learnassist.mapper.ReviewAnswerMapper;
 import com.learnassist.mapper.ReviewItemMapper;
 import com.learnassist.mapper.ReviewOptionMapper;
 import com.learnassist.mapper.ReviewQuestionMapper;
 import com.learnassist.mapper.ReviewSessionMapper;
+import com.learnassist.model.entity.Course;
+import com.learnassist.model.entity.Document;
+import com.learnassist.model.entity.DocumentChunk;
 import com.learnassist.model.entity.HelpEvent;
 import com.learnassist.model.entity.ReviewAnswer;
 import com.learnassist.model.entity.ReviewItem;
@@ -16,6 +22,9 @@ import com.learnassist.model.entity.ReviewOption;
 import com.learnassist.model.entity.ReviewQuestion;
 import com.learnassist.model.entity.ReviewSession;
 import com.learnassist.service.ReviewService;
+import com.learnassist.support.ai.generate.QuestionGenerator;
+import com.learnassist.support.llm.ChatEndpointProvider;
+import com.learnassist.support.llm.ResolvedEndpoint;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -23,14 +32,30 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
+/**
+ * 复习（按课程）：
+ * <ul>
+ *   <li>队列里每个知识点都带来源（所属课程、来源资料），不再是无来源的孤立条目；</li>
+ *   <li>题目优先使用模型按资料生成的题（origin=GENERATED）；早期演示固定题（origin=SEED）
+ *       在有模型时会被按关联知识块重新生成替代，只有生成失败才退回旧题兜底；</li>
+ *   <li>「按课程生成复习题」从课程的已解析资料里抽知识块，让模型出题并写进课程题库。</li>
+ * </ul>
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class ReviewServiceImpl implements ReviewService {
+
+    private static final String ORIGIN_GENERATED = "GENERATED";
+    private static final int MAX_GENERATE = 6;
 
     private final ReviewItemMapper itemMapper;
     private final ReviewQuestionMapper questionMapper;
@@ -38,56 +63,160 @@ public class ReviewServiceImpl implements ReviewService {
     private final ReviewSessionMapper sessionMapper;
     private final ReviewAnswerMapper answerMapper;
     private final HelpEventMapper helpEventMapper;
-    private final com.learnassist.mapper.DocumentChunkMapper chunkMapper;
-    private final com.learnassist.support.llm.ChatEndpointProvider endpointProvider;
-    private final com.learnassist.support.ai.generate.QuestionGenerator questionGenerator;
+    private final DocumentChunkMapper chunkMapper;
+    private final DocumentMapper documentMapper;
+    private final CourseMapper courseMapper;
+    private final ChatEndpointProvider endpointProvider;
+    private final QuestionGenerator questionGenerator;
+
+    /* ==================== 队列 ==================== */
+
+    @Override
+    public List<Map<String, Object>> queue(Long userId, String sort, Long courseId) {
+        if (courseId != null && courseId > 0) {
+            Course course = courseMapper.selectById(courseId);
+            if (course == null || !userId.equals(course.getUserId())) {
+                throw new BizException(ErrorCode.NOT_FOUND, "课程不存在");
+            }
+        }
+        var q = Wrappers.<ReviewItem>lambdaQuery().eq(ReviewItem::getUserId, userId);
+        if (courseId != null) {
+            if (courseId == 0L) {
+                q.isNull(ReviewItem::getCourseId);
+            } else {
+                q.eq(ReviewItem::getCourseId, courseId);
+            }
+        }
+        if ("interval".equals(sort)) {
+            q.orderByAsc(ReviewItem::getReviewCount).orderByAsc(ReviewItem::getId);
+        } else if ("subject".equals(sort)) {
+            q.orderByAsc(ReviewItem::getSubject).orderByAsc(ReviewItem::getId);
+        } else {
+            q.orderByAsc(ReviewItem::getMastery).orderByAsc(ReviewItem::getId);
+        }
+        List<ReviewItem> items = itemMapper.selectList(q);
+        if (items.isEmpty()) {
+            return List.of();
+        }
+
+        Map<Long, String> courseNames = courseMapper.selectList(Wrappers.<Course>lambdaQuery()
+                        .eq(Course::getUserId, userId)).stream()
+                .collect(Collectors.toMap(Course::getId, Course::getName, (a, b) -> a));
+        Set<Long> docIds = items.stream().map(ReviewItem::getDocumentId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, String> docTitles = docIds.isEmpty() ? Map.of()
+                : documentMapper.selectBatchIds(docIds).stream()
+                .collect(Collectors.toMap(Document::getId, d -> d.getTitle() == null ? "" : d.getTitle(), (a, b) -> a));
+
+        List<Long> itemIds = items.stream().map(ReviewItem::getId).toList();
+        Set<Long> ready = readyItemIds(itemIds);
+        OffsetDateTime now = OffsetDateTime.now();
+
+        List<Map<String, Object>> out = new ArrayList<>(items.size());
+        for (ReviewItem it : items) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", it.getId());
+            m.put("name", it.getName());
+            m.put("subject", it.getSubject());
+            m.put("reviewCount", it.getReviewCount());
+            m.put("mastery", it.getMastery());
+            m.put("dueLabel", iso(it.getDueAt()));
+            m.put("dueNow", it.getDueAt() == null || !it.getDueAt().isAfter(now));
+            m.put("courseId", it.getCourseId());
+            m.put("courseName", it.getCourseId() == null ? null : courseNames.get(it.getCourseId()));
+            m.put("documentId", it.getDocumentId());
+            m.put("documentTitle", it.getDocumentId() == null ? null : docTitles.get(it.getDocumentId()));
+            m.put("chunkId", it.getChunkId());
+            m.put("questionReady", ready.contains(it.getId()));
+            out.add(m);
+        }
+        return out;
+    }
+
+    /* ==================== 取题 / 换一题 ==================== */
 
     @Override
     public Map<String, Object> question(Long userId, Long itemId) {
         ReviewItem item = getOwned(userId, itemId);
 
-        ReviewQuestion q = questionMapper.selectOne(Wrappers.<ReviewQuestion>lambdaQuery()
-                .eq(ReviewQuestion::getReviewItemId, itemId)
-                .orderByAsc(ReviewQuestion::getId)
-                .last("limit 1"));
-
+        // ① 已有模型生成的题：直接用
+        ReviewQuestion q = latestGenerated(itemId);
+        // ② 没有生成题（新复习项，或早期固定演示题）：按关联资料现场生成一道
         if (q == null) {
-            // 没有现成题目时现场生成一道，生成成功就存下来复用
-            q = generateAndSave(userId, item);
+            q = tryGenerateForItem(userId, item);
         }
-
-        List<ReviewOption> options = optionMapper.selectList(
-                Wrappers.<ReviewOption>lambdaQuery()
-                        .eq(ReviewOption::getQuestionId, q.getId())
-                        .orderByAsc(ReviewOption::getSeq));
-
-        List<Map<String, Object>> opts = options.stream().map(o -> {
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("key", o.getOptionKey());
-            m.put("text", o.getContent());
-            return m;
-        }).toList();
-
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("id", q.getId());
-        out.put("itemId", item.getId());
-        out.put("stem", q.getStem());
-        out.put("options", opts);
-        // 注意：不返回 correctKey，判题在后端做
-        return out;
+        // ③ 现场生成失败（没配模型/模型没返回可用题）：退回旧题兜底，尽量不阻断复习
+        if (q == null) {
+            q = questionMapper.selectOne(Wrappers.<ReviewQuestion>lambdaQuery()
+                    .eq(ReviewQuestion::getReviewItemId, itemId)
+                    .orderByDesc(ReviewQuestion::getId)
+                    .last("limit 1"));
+        }
+        if (q == null) {
+            if (item.getChunkId() == null) {
+                throw new BizException(ErrorCode.NOT_FOUND,
+                        "这个知识点还没有关联资料，无法出题；请到课程页把资料加入课程并生成复习题");
+            }
+            if (endpointProvider.optional(userId) == null) {
+                throw new BizException(ErrorCode.LLM_NOT_CONFIGURED, "需要先配置一个对话模型才能自动出题");
+            }
+            throw new BizException(ErrorCode.UPSTREAM_TIMEOUT, "题目生成失败，可以稍后重试或换一个模型");
+        }
+        return toQuestionVO(q, item);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public Map<String, Object> answer(Long userId, Long itemId, String chosenKey) {
+    public Map<String, Object> regenerateQuestion(Long userId, Long itemId) {
+        ReviewItem item = getOwned(userId, itemId);
+        if (item.getChunkId() == null) {
+            throw new BizException(ErrorCode.NOT_FOUND,
+                    "这个知识点没有关联资料，无法换题；请到课程页基于资料生成复习题");
+        }
+        DocumentChunk chunk = chunkMapper.selectById(item.getChunkId());
+        if (chunk == null || chunk.getContent() == null || chunk.getContent().isBlank()) {
+            throw new BizException(ErrorCode.NOT_FOUND, "关联的资料片段不存在，无法换题");
+        }
+        ResolvedEndpoint ep = endpointProvider.optional(userId);
+        if (ep == null) {
+            throw new BizException(ErrorCode.LLM_NOT_CONFIGURED, "需要先配置一个对话模型才能重新出题");
+        }
+        Document doc = chunk.getDocumentId() == null ? null : documentMapper.selectById(chunk.getDocumentId());
+        Course course = item.getCourseId() == null ? null : courseMapper.selectById(item.getCourseId());
+        QuestionGenerator.GeneratedQuestion g = questionGenerator.generate(buildFocus(course, doc, chunk), ep);
+        if (g == null) {
+            throw new BizException(ErrorCode.UPSTREAM_TIMEOUT, "题目生成失败，可以稍后重试或换一个模型");
+        }
+        ReviewQuestion q = saveGeneratedQuestion(item, g);
+        log.info("复习项 #{} 换题成功，新题 #{}", itemId, q.getId());
+        return toQuestionVO(q, item);
+    }
+
+    /* ==================== 提交答案 ==================== */
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> answer(Long userId, Long itemId, String chosenKey, Long questionId) {
         ReviewItem item = getOwned(userId, itemId);
 
-        ReviewQuestion q = questionMapper.selectOne(Wrappers.<ReviewQuestion>lambdaQuery()
-                .eq(ReviewQuestion::getReviewItemId, itemId)
-                .orderByAsc(ReviewQuestion::getId)
-                .last("limit 1"));
-        if (q == null) {
-            throw new BizException(ErrorCode.NOT_FOUND, "题目不存在");
+        ReviewQuestion q;
+        if (questionId != null) {
+            // 按前端实际展示的那道题判分（旧题/新题并存时避免判错对象）
+            q = questionMapper.selectById(questionId);
+            if (q == null || !itemId.equals(q.getReviewItemId())) {
+                throw new BizException(ErrorCode.NOT_FOUND, "题目不存在或不属于这个知识点");
+            }
+        } else {
+            q = latestGenerated(itemId);
+            if (q == null) {
+                q = questionMapper.selectOne(Wrappers.<ReviewQuestion>lambdaQuery()
+                        .eq(ReviewQuestion::getReviewItemId, itemId)
+                        .orderByDesc(ReviewQuestion::getId)
+                        .last("limit 1"));
+            }
+            if (q == null) {
+                throw new BizException(ErrorCode.NOT_FOUND, "题目不存在");
+            }
         }
 
         boolean correct = q.getCorrectKey() != null && q.getCorrectKey().equalsIgnoreCase(chosenKey);
@@ -105,8 +234,6 @@ public class ReviewServiceImpl implements ReviewService {
         patch.setDueAt(OffsetDateTime.now().plusDays(correct ? 3 : 1));
         itemMapper.updateById(patch);
 
-        // 记录作答。review_answer.session_id 是 NOT NULL，
-        // 没有进行中的会话就先开一个
         ReviewSession session = getOrCreateSession(userId);
 
         ReviewAnswer ans = new ReviewAnswer();
@@ -119,7 +246,6 @@ public class ReviewServiceImpl implements ReviewService {
         ans.setAnsweredAt(OffsetDateTime.now());
         answerMapper.insert(ans);
 
-        // 会话计数
         ReviewSession sp = new ReviewSession();
         sp.setId(session.getId());
         sp.setAnswered((session.getAnswered() == null ? 0 : session.getAnswered()) + 1);
@@ -127,8 +253,7 @@ public class ReviewServiceImpl implements ReviewService {
                 + (correct ? 1 : 0));
         sessionMapper.updateById(sp);
 
-        // 回填 help_event.resolved_independently：
-        // 这条曲线要的就是「用完帮助后是否真的独立做对」
+        // 回填 help_event.resolved_independently：这条曲线要的是「用完帮助后是否真的独立做对」
         markIndependently(userId, item, correct);
 
         Map<String, Object> out = new LinkedHashMap<>();
@@ -136,20 +261,29 @@ public class ReviewServiceImpl implements ReviewService {
         out.put("correctKey", q.getCorrectKey());
         out.put("explanation", q.getExplanation());
         out.put("mastery", after);
+        out.put("questionId", q.getId());
+        out.put("itemId", itemId);
         return out;
     }
+
+    /* ==================== 开始一轮 ==================== */
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> start(Long userId, List<Long> itemIds) {
-        List<ReviewItem> items = itemMapper.selectList(Wrappers.<ReviewItem>lambdaQuery()
-                .eq(ReviewItem::getUserId, userId)
-                .orderByAsc(ReviewItem::getMastery)
-                .last("limit 20"));
-
-        List<Long> ids = (itemIds == null || itemIds.isEmpty())
-                ? items.stream().map(ReviewItem::getId).toList()
-                : itemIds;
+        List<Long> ids;
+        if (itemIds == null || itemIds.isEmpty()) {
+            List<ReviewItem> items = itemMapper.selectList(Wrappers.<ReviewItem>lambdaQuery()
+                    .eq(ReviewItem::getUserId, userId)
+                    .orderByAsc(ReviewItem::getMastery)
+                    .last("limit 20"));
+            ids = items.stream().map(ReviewItem::getId).toList();
+        } else {
+            // 只接受本人的复习项
+            ids = itemMapper.selectList(Wrappers.<ReviewItem>lambdaQuery()
+                            .eq(ReviewItem::getUserId, userId).in(ReviewItem::getId, itemIds))
+                    .stream().map(ReviewItem::getId).toList();
+        }
 
         ReviewSession session = new ReviewSession();
         session.setUserId(userId);
@@ -165,49 +299,188 @@ public class ReviewServiceImpl implements ReviewService {
         return out;
     }
 
+    /* ==================== 按课程生成复习题 ==================== */
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> generate(Long userId, Long courseId, Integer count) {
+        Course course = getOwnedCourse(userId, courseId);
+        int n = count == null || count <= 0 ? 3 : Math.min(count, MAX_GENERATE);
+
+        List<Document> docs = documentMapper.selectList(Wrappers.<Document>lambdaQuery()
+                .eq(Document::getUserId, userId)
+                .eq(Document::getCourseId, courseId)
+                .eq(Document::getStatus, "READY")
+                .orderByAsc(Document::getId));
+        if (docs.isEmpty()) {
+            throw new BizException(ErrorCode.PARAM_INVALID,
+                    "这门课程还没有解析完成的资料：请先把资料加入课程，等解析完成后再生成复习题");
+        }
+        Map<Long, Document> docById = docs.stream()
+                .collect(Collectors.toMap(Document::getId, d -> d, (a, b) -> a));
+
+        List<Long> docIds = docs.stream().map(Document::getId).toList();
+        List<DocumentChunk> chunks = chunkMapper.selectList(Wrappers.<DocumentChunk>lambdaQuery()
+                        .in(DocumentChunk::getDocumentId, docIds)
+                        .orderByAsc(DocumentChunk::getDocumentId)
+                        .orderByAsc(DocumentChunk::getId)
+                        .last("limit 300"))
+                .stream()
+                .filter(c -> c.getContent() != null && !c.getContent().isBlank())
+                .collect(Collectors.toCollection(ArrayList::new));
+        if (chunks.isEmpty()) {
+            throw new BizException(ErrorCode.PARAM_INVALID,
+                    "课程资料里还没有可用的知识块，等解析完成或重新解析后再试");
+        }
+
+        ResolvedEndpoint ep = endpointProvider.optional(userId);
+        if (ep == null) {
+            throw new BizException(ErrorCode.LLM_NOT_CONFIGURED, "需要先配置一个对话模型才能自动出题");
+        }
+
+        // 出题优先级：这门课还没出过题的片段优先，其次出题最少的片段
+        List<ReviewItem> existing = itemMapper.selectList(Wrappers.<ReviewItem>lambdaQuery()
+                .eq(ReviewItem::getUserId, userId).eq(ReviewItem::getCourseId, courseId));
+        Map<Long, Long> useCount = existing.stream()
+                .filter(i -> i.getChunkId() != null)
+                .collect(Collectors.groupingBy(ReviewItem::getChunkId, Collectors.counting()));
+        chunks.sort(Comparator.comparingLong((DocumentChunk c) -> useCount.getOrDefault(c.getId(), 0L))
+                .thenComparing(DocumentChunk::getId));
+
+        OffsetDateTime now = OffsetDateTime.now();
+        int generated = 0;
+        int failed = 0;
+        List<Long> itemIds = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            DocumentChunk chunk = chunks.get(i % chunks.size());
+            Document doc = docById.get(chunk.getDocumentId());
+            QuestionGenerator.GeneratedQuestion g = null;
+            try {
+                g = questionGenerator.generate(buildFocus(course, doc, chunk), ep);
+            } catch (Exception e) {
+                log.warn("课程 #{} 生成题目异常：{}", courseId, e.getMessage());
+            }
+            if (g == null) {
+                failed++;
+                continue;
+            }
+            ReviewItem item = new ReviewItem();
+            item.setUserId(userId);
+            item.setCourseId(courseId);
+            item.setDocumentId(chunk.getDocumentId());
+            item.setChunkId(chunk.getId());
+            String subject = course.getName().length() > 64 ? course.getName().substring(0, 64) : course.getName();
+            item.setSubject(subject);
+            String point = g.point() == null ? "" : g.point().trim();
+            if (point.isEmpty()) {
+                point = "知识点 " + (i + 1);
+            }
+            if (point.length() > 120) {
+                point = point.substring(0, 120);
+            }
+            item.setName(point);
+            item.setMastery(0);
+            item.setReviewCount(0);
+            item.setDueAt(now);
+            item.setCreatedAt(now);
+            itemMapper.insert(item);
+            saveGeneratedQuestion(item, g);
+            itemIds.add(item.getId());
+            generated++;
+        }
+
+        if (generated == 0) {
+            String msg = failed > 0
+                    ? "题目生成失败（模型没有返回可用题目），可以稍后重试或换一个模型"
+                    : "题目生成失败，请稍后重试";
+            throw new BizException(ErrorCode.UPSTREAM_TIMEOUT, msg);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("courseId", courseId);
+        out.put("courseName", course.getName());
+        out.put("generated", generated);
+        out.put("failed", failed);
+        out.put("itemIds", itemIds);
+        log.info("课程 #{}《{}》AI 生成复习题 {} 道（失败 {}），题库新增项 {}", courseId, course.getName(),
+                generated, failed, itemIds);
+        return out;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void removeItem(Long userId, Long itemId) {
+        ReviewItem item = getOwned(userId, itemId);
+        List<ReviewQuestion> qs = questionMapper.selectList(Wrappers.<ReviewQuestion>lambdaQuery()
+                .eq(ReviewQuestion::getReviewItemId, item.getId()));
+        if (!qs.isEmpty()) {
+            List<Long> qids = qs.stream().map(ReviewQuestion::getId).toList();
+            // 作答记录引用题目，先清掉再删题目/选项
+            answerMapper.delete(Wrappers.<ReviewAnswer>lambdaQuery().in(ReviewAnswer::getQuestionId, qids));
+            optionMapper.delete(Wrappers.<ReviewOption>lambdaQuery().in(ReviewOption::getQuestionId, qids));
+            questionMapper.delete(Wrappers.<ReviewQuestion>lambdaQuery().eq(ReviewQuestion::getReviewItemId, item.getId()));
+        }
+        itemMapper.deleteById(item.getId());
+        log.info("复习项 #{} 已移除（课程 #{}）", itemId, item.getCourseId());
+    }
+
     /* ==================== 内部 ==================== */
 
+    private ReviewQuestion latestGenerated(Long itemId) {
+        return questionMapper.selectOne(Wrappers.<ReviewQuestion>lambdaQuery()
+                .eq(ReviewQuestion::getReviewItemId, itemId)
+                .eq(ReviewQuestion::getOrigin, ORIGIN_GENERATED)
+                .orderByDesc(ReviewQuestion::getId)
+                .last("limit 1"));
+    }
+
+    private Set<Long> readyItemIds(List<Long> itemIds) {
+        if (itemIds == null || itemIds.isEmpty()) {
+            return Set.of();
+        }
+        return questionMapper.selectList(Wrappers.<ReviewQuestion>lambdaQuery()
+                        .in(ReviewQuestion::getReviewItemId, itemIds)
+                        .eq(ReviewQuestion::getOrigin, ORIGIN_GENERATED))
+                .stream().map(ReviewQuestion::getReviewItemId).collect(Collectors.toSet());
+    }
+
     /**
-     * 用 LLM 从知识块生成一道题并入库。
-     *
-     * <p>三道防线：
-     * 1. 复习项没关联知识块 → 明确告诉用户，不硬编
-     * 2. 没有可用模型端点 → 同上
-     * 3. 模型输出解析失败 → 同样给可读提示，而不是 500
+     * 按复习项关联的知识块现场出一道题（生成并入库）。
+     * 没有知识块、没有可用模型、模型输出无法解析时返回 null，由上层决定兜底/报错。
      */
-    private ReviewQuestion generateAndSave(Long userId, ReviewItem item) {
+    private ReviewQuestion tryGenerateForItem(Long userId, ReviewItem item) {
         if (item.getChunkId() == null) {
-            throw new BizException(ErrorCode.NOT_FOUND,
-                    "这个知识点还没有关联资料，无法出题。请在文档库中重新生成复习项");
+            return null;
         }
-        var chunk = chunkMapper.selectById(item.getChunkId());
+        DocumentChunk chunk = chunkMapper.selectById(item.getChunkId());
         if (chunk == null || chunk.getContent() == null || chunk.getContent().isBlank()) {
-            throw new BizException(ErrorCode.NOT_FOUND, "关联的知识块内容为空，无法出题");
+            return null;
         }
-
-        var ep = endpointProvider.optional(userId);
+        ResolvedEndpoint ep = endpointProvider.optional(userId);
         if (ep == null) {
-            throw new BizException(ErrorCode.LLM_NOT_CONFIGURED,
-                    "需要先配置一个对话模型才能自动出题");
+            return null;
         }
-
-        log.info("为复习项 #{} 生成题目（模型 {}）", item.getId(), ep.modelKey());
-        var generated = questionGenerator.generate(chunk.getContent(), ep);
-        if (generated == null) {
-            throw new BizException(ErrorCode.UPSTREAM_TIMEOUT,
-                    "题目生成失败，可以稍后重试或换一个模型");
+        Document doc = chunk.getDocumentId() == null ? null : documentMapper.selectById(chunk.getDocumentId());
+        Course course = item.getCourseId() == null ? null : courseMapper.selectById(item.getCourseId());
+        QuestionGenerator.GeneratedQuestion g = questionGenerator.generate(buildFocus(course, doc, chunk), ep);
+        if (g == null) {
+            return null;
         }
+        ReviewQuestion q = saveGeneratedQuestion(item, g);
+        log.info("复习项 #{} 按资料生成题目 #{}（课程 {}）", item.getId(), q.getId(), item.getCourseId());
+        return q;
+    }
 
+    private ReviewQuestion saveGeneratedQuestion(ReviewItem item, QuestionGenerator.GeneratedQuestion g) {
         ReviewQuestion q = new ReviewQuestion();
         q.setReviewItemId(item.getId());
-        q.setStem(generated.stem());
-        q.setCorrectKey(generated.correctKey());
-        q.setExplanation(generated.explanation());
+        q.setStem(g.stem());
+        q.setCorrectKey(g.correctKey());
+        q.setExplanation(g.explanation());
+        q.setOrigin(ORIGIN_GENERATED);
         q.setCreatedAt(OffsetDateTime.now());
         questionMapper.insert(q);
-
         int seq = 1;
-        for (var o : generated.options()) {
+        for (var o : g.options()) {
             ReviewOption opt = new ReviewOption();
             opt.setQuestionId(q.getId());
             opt.setOptionKey(o.key());
@@ -215,9 +488,46 @@ public class ReviewServiceImpl implements ReviewService {
             opt.setSeq(seq++);
             optionMapper.insert(opt);
         }
-
-        log.info("题目已生成 #{} 选项 {} 个", q.getId(), generated.options().size());
         return q;
+    }
+
+    private Map<String, Object> toQuestionVO(ReviewQuestion q, ReviewItem item) {
+        List<ReviewOption> options = optionMapper.selectList(
+                Wrappers.<ReviewOption>lambdaQuery()
+                        .eq(ReviewOption::getQuestionId, q.getId())
+                        .orderByAsc(ReviewOption::getSeq));
+        List<Map<String, Object>> opts = options.stream().map(o -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("key", o.getOptionKey());
+            m.put("text", o.getContent());
+            return m;
+        }).toList();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("id", q.getId());
+        out.put("itemId", item.getId());
+        out.put("stem", q.getStem());
+        out.put("options", opts);
+        // 注意：不返回 correctKey，判题在后端做
+        return out;
+    }
+
+    private String buildFocus(Course course, Document doc, DocumentChunk chunk) {
+        StringBuilder sb = new StringBuilder();
+        if (course != null) {
+            sb.append("课程：").append(course.getName()).append('\n');
+        }
+        if (doc != null) {
+            sb.append("资料《").append(doc.getTitle()).append("》：\n");
+        }
+        sb.append(chunk.getContent() == null ? "" : truncate(chunk.getContent(), 1400));
+        return sb.toString();
+    }
+
+    private String truncate(String s, int max) {
+        if (s == null) {
+            return "";
+        }
+        return s.length() <= max ? s : s.substring(0, max);
     }
 
     /** 取进行中的会话，没有就新建一个 */
@@ -242,12 +552,7 @@ public class ReviewServiceImpl implements ReviewService {
 
     /**
      * 回填「这次帮助之后，学生是否真的独立做对了」。
-     *
-     * <p>这是理解度曲线的第二个数据点。路径是
-     * review_item.chunk_id → message_citation → message → help_event，
-     * 也就是找到「这个知识点当初是被哪次回答帮助过的」。
-     *
-     * <p>找不到就跳过——不能因为缺一条关联就让答题失败。
+     * 找不到就跳过——不能因为缺一条关联就让答题失败。
      */
     private void markIndependently(Long userId, ReviewItem item, boolean correct) {
         Long eventId = helpEventMapper.findEventForReview(userId, item.getChunkId());
@@ -271,5 +576,20 @@ public class ReviewServiceImpl implements ReviewService {
             throw new BizException(ErrorCode.FORBIDDEN, "无权访问该复习项");
         }
         return item;
+    }
+
+    private Course getOwnedCourse(Long userId, Long courseId) {
+        Course course = courseId == null ? null : courseMapper.selectById(courseId);
+        if (course == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "课程不存在");
+        }
+        if (!userId.equals(course.getUserId())) {
+            throw new BizException(ErrorCode.FORBIDDEN, "无权操作这门课程");
+        }
+        return course;
+    }
+
+    private static String iso(OffsetDateTime t) {
+        return t == null ? null : t.toString();
     }
 }

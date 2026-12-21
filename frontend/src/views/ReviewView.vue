@@ -1,25 +1,100 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import { reviewApi } from '@/api/modules/review'
-import { useAsync } from '@/composables/useAsync'
+import { courseApi } from '@/api/modules/course'
 import { useLayoutStore } from '@/stores/layout'
 import { errorText, toast } from '@/utils/feedback'
-import type { AnswerResult, ReviewItem, ReviewQuestion } from '@/types/models'
+import type { AnswerResult, Course, ReviewItem, ReviewQuestion } from '@/types/models'
 
 const layout = useLayoutStore()
+const route = useRoute()
+const router = useRouter()
 
 // 答题需要专注，横向上不需要再挂一个 AI 面板
 onMounted(() => layout.setAiAvailable(false))
 onUnmounted(() => layout.setAiAvailable(true))
 
+/* ---------------- 按课程复习 ---------------- */
+const courses = ref<Course[]>([])
+/** 当前选中的课程；null = 全部课程 */
+const selectedCourseId = ref<number | null>(readCourseQuery())
+const selectedCourse = computed(
+  () => courses.value.find((c) => c.id === selectedCourseId.value) ?? null,
+)
+
+function readCourseQuery(): number | null {
+  const raw = route.query.course
+  const n = raw ? Number(raw) : NaN
+  return Number.isFinite(n) && n > 0 ? n : null
+}
+
+async function loadCourses() {
+  try {
+    courses.value = await courseApi.list()
+    if (
+      selectedCourseId.value != null &&
+      !courses.value.some((c) => c.id === selectedCourseId.value)
+    ) {
+      selectedCourseId.value = null
+    }
+  } catch {
+    // 课程列表加载失败不阻断复习队列
+  }
+}
+
 /* ---------------- 队列 ---------------- */
-const {
-  data: queue,
-  loading: loadingQueue,
-  error: queueError,
-  reload: reloadQueue,
-} = useAsync<ReviewItem[]>(() => reviewApi.queue('mastery'), [])
+const queue = ref<ReviewItem[]>([])
+const loadingQueue = ref(false)
+const queueError = ref('')
+
+async function reloadQueue() {
+  loadingQueue.value = true
+  queueError.value = ''
+  try {
+    queue.value = await reviewApi.queue('mastery', selectedCourseId.value)
+  } catch (e) {
+    queueError.value = errorText(e)
+    queue.value = []
+  } finally {
+    loadingQueue.value = false
+  }
+}
+
+function pickCourse(id: number | null) {
+  if (phase.value !== 'idle') return
+  if (selectedCourseId.value === id) return
+  selectedCourseId.value = id
+  records.value = []
+  void router.replace({ path: '/review', query: id != null ? { course: String(id) } : {} })
+  void reloadQueue()
+  void loadCourses()
+}
+
+/* ---------------- 按课程 AI 出题 ---------------- */
+const generating = ref(false)
+const generateCount = ref(3)
+
+async function onGenerate() {
+  if (selectedCourseId.value == null) {
+    toast.info('先在上方选择一门课程；还没有课程就去「课程管理」创建')
+    return
+  }
+  if (generating.value) return
+  generating.value = true
+  try {
+    const res = await reviewApi.generate(selectedCourseId.value, generateCount.value)
+    toast.success(
+      '已从课程资料生成 ' + res.generated + ' 道新题，加入「' + res.courseName + '」题库',
+    )
+    await Promise.all([loadCourses(), reloadQueue()])
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    generating.value = false
+  }
+}
 
 /* ---------------- 答题流程 ---------------- */
 type Phase = 'idle' | 'loading' | 'answering' | 'feedback' | 'finished'
@@ -30,6 +105,7 @@ const question = ref<ReviewQuestion | null>(null)
 const selectedKey = ref('')
 const result = ref<AnswerResult | null>(null)
 const submitting = ref(false)
+const regenerating = ref(false)
 
 interface Record {
   itemId: number
@@ -85,7 +161,12 @@ async function submit() {
   if (!question.value || !selectedKey.value || submitting.value) return
   submitting.value = true
   try {
-    const res = await reviewApi.answer(question.value.itemId, selectedKey.value)
+    // 带上实际展示的题目 id：老题/新生成题并存时按这道题判分
+    const res = await reviewApi.answer(
+      question.value.itemId,
+      selectedKey.value,
+      question.value.id,
+    )
     result.value = res
     records.value.push({
       itemId: question.value.itemId,
@@ -101,6 +182,25 @@ async function submit() {
   }
 }
 
+/** 换一题：让后端按这个知识点的资料重新生成一道题（题目不是固定的） */
+async function changeQuestion() {
+  const item = currentItem.value
+  if (!item || regenerating.value || phase.value !== 'answering') return
+  regenerating.value = true
+  try {
+    const fresh = await reviewApi.regenerateQuestion(item.id)
+    if (currentItem.value?.id === item.id && phase.value === 'answering') {
+      question.value = fresh
+      selectedKey.value = ''
+      toast.success('已按资料换了一道新题')
+    }
+  } catch (e) {
+    toast.error(errorText(e))
+  } finally {
+    regenerating.value = false
+  }
+}
+
 function next() {
   index.value += 1
   if (index.value >= total.value) {
@@ -110,20 +210,13 @@ function next() {
   }
 }
 
-/** 跳过当前题：不计入作答记录 */
-function skipCurrent() {
-  if (phase.value === 'idle' || phase.value === 'finished') return
-  index.value += 1
-  if (index.value >= total.value) phase.value = 'finished'
-  else void loadQuestion(index.value)
-}
-
 function backToQueue() {
   phase.value = 'idle'
+  index.value = 0
   question.value = null
   result.value = null
   selectedKey.value = ''
-  void reloadQueue()
+  void Promise.all([loadCourses(), reloadQueue()])
 }
 
 const optionClass = (key: string) => {
@@ -133,6 +226,10 @@ const optionClass = (key: string) => {
   if (key === selectedKey.value) return { 'is-wrong': true }
   return {}
 }
+
+onMounted(() => {
+  void loadCourses().then(() => reloadQueue())
+})
 </script>
 
 <template>
@@ -142,14 +239,17 @@ const optionClass = (key: string) => {
         <h1 class="page-head__title">复习</h1>
         <p class="page-head__sub">
           <template v-if="phase === 'finished'">
-            本轮结束 · 共 {{ answeredCount }} 题
+            本轮结束 · 共 {{ answeredCount }} 题<template v-if="selectedCourse"> · {{ selectedCourse.name }}</template>
           </template>
           <template v-else-if="phase !== 'idle'">
-            第 {{ Math.min(index + 1, total) }} / {{ total }} 题
+            第 {{ Math.min(index + 1, total) }} / {{ total }} 题<template v-if="selectedCourse"> · {{ selectedCourse.name }}</template>
           </template>
           <template v-else-if="loadingQueue">正在加载复习队列…</template>
-          <template v-else-if="total">{{ total }} 个知识点待复习</template>
-          <template v-else>今天没有待复习的知识点</template>
+          <template v-else>
+            <template v-if="selectedCourse">《{{ selectedCourse.name }}》· </template>
+            <template v-if="total">{{ total }} 个知识点待复习</template>
+            <template v-else>还没有待复习的知识点</template>
+          </template>
         </p>
       </div>
       <div class="page-head__actions">
@@ -161,12 +261,55 @@ const optionClass = (key: string) => {
           <button class="btn btn--primary" @click="startReview">再来一轮</button>
         </template>
         <template v-else>
-          <button class="btn" :disabled="!total" @click="skipCurrent">跳过</button>
+          <RouterLink to="/courses" class="btn">课程管理</RouterLink>
+          <button
+            class="btn"
+            :disabled="generating || selectedCourseId == null"
+            :title="selectedCourseId == null ? '先在上方选择一门课程' : '让 AI 按这门课程的资料生成新复习题'"
+            @click="onGenerate"
+          >
+            {{ generating ? 'AI 出题中…' : '生成复习题' }}
+          </button>
           <button class="btn btn--primary" :disabled="!total" @click="startReview">
             开始复习
           </button>
         </template>
       </div>
+    </div>
+
+    <!-- 按课程复习：课程 = 资料组 + 对话组 + 题库 -->
+    <div class="course-bar">
+      <span class="course-bar__label">按课程复习</span>
+      <div class="course-bar__chips">
+        <button
+          type="button"
+          class="cchip"
+          :class="{ 'is-active': selectedCourseId == null }"
+          :disabled="phase !== 'idle'"
+          @click="pickCourse(null)"
+        >
+          全部课程
+        </button>
+        <button
+          v-for="c in courses"
+          :key="c.id"
+          type="button"
+          class="cchip"
+          :class="{ 'is-active': selectedCourseId === c.id }"
+          :disabled="phase !== 'idle'"
+          @click="pickCourse(c.id)"
+        >
+          {{ c.name }}<span class="cchip__n">{{ c.itemCount ?? 0 }}</span>
+        </button>
+      </div>
+      <RouterLink to="/courses" class="course-bar__manage">课程管理 →</RouterLink>
+    </div>
+    <div v-if="!courses.length && phase === 'idle' && !loadingQueue" class="course-tip">
+      <AppIcon name="folder" :size="13" />
+      <span>
+        还没有课程：课程 = 资料组 + 对话组 + 题库。到课程页新建课程并加入资料后，就能按课程 AI 出题与复习。
+      </span>
+      <RouterLink to="/courses" class="link-btn">去创建课程 →</RouterLink>
     </div>
 
     <!-- 进度 -->
@@ -195,13 +338,42 @@ const optionClass = (key: string) => {
           </div>
 
           <div v-else-if="!total" class="empty empty--lg">
-            <div class="empty__ico"><AppIcon name="review" :size="24" /></div>
-            <div class="empty__title">还没有待复习的内容</div>
-            <div class="empty__desc">
-              学完一份资料后，系统会按间隔重复给你排复习计划。<br />
-              每个知识点会在你快要忘记的时候出现，而不是一次性刷完。
-            </div>
-            <RouterLink to="/docs" class="btn btn--primary">去上传资料</RouterLink>
+            <div class="empty__ico"><AppIcon :name="selectedCourse ? 'folder' : 'review'" :size="24" /></div>
+            <template v-if="selectedCourse">
+              <div class="empty__title">「{{ selectedCourse.name }}」还没有待复习的知识点</div>
+              <div class="empty__desc">
+                题库是空的：让 AI 根据这门课程的资料生成复习题，再来按课程复习。<br />
+                <template v-if="!selectedCourse.docCount">
+                  这门课还没有资料，先去课程页把已解析的资料加入资料组。
+                </template>
+                <template v-else>
+                  课程里已有 {{ selectedCourse.docCount }} 份资料，可以让 AI 生成新题。
+                </template>
+              </div>
+              <div class="empty__acts">
+                <button
+                  class="btn btn--primary"
+                  :disabled="generating || !selectedCourse.docCount"
+                  @click="onGenerate"
+                >
+                  {{ generating ? 'AI 出题中…' : '从课程资料生成复习题' }}
+                </button>
+                <RouterLink :to="'/courses?id=' + selectedCourse.id" class="btn">
+                  去课程页管理资料与题库
+                </RouterLink>
+              </div>
+            </template>
+            <template v-else>
+              <div class="empty__title">还没有待复习的内容</div>
+              <div class="empty__desc">
+                复习题来自你的课程：先把资料加入课程，再让 AI 按课程资料出题。<br />
+                每个知识点会在你快要忘记的时候出现，而不是一次性刷完。
+              </div>
+              <div class="empty__acts">
+                <RouterLink to="/courses" class="btn btn--primary">去课程页创建课程</RouterLink>
+                <RouterLink to="/docs" class="btn">去上传资料</RouterLink>
+              </div>
+            </template>
           </div>
 
           <div v-else class="queue-list">
@@ -210,9 +382,15 @@ const optionClass = (key: string) => {
               <div class="queue-row__main">
                 <div class="queue-row__name">{{ r.name }}</div>
                 <div class="queue-row__meta">
-                  <span v-if="r.subject" class="badge badge--wait">{{ r.subject }}</span>
+                  <span v-if="r.courseName" class="badge badge--ok">{{ r.courseName }}</span>
+                  <span v-else class="badge badge--wait">未归课程</span>
+                  <span v-if="r.subject && r.subject !== r.courseName">{{ r.subject }}</span>
                   <span v-if="r.mastery != null">掌握 {{ r.mastery }}%</span>
                   <span>第 {{ r.reviewCount }} 次</span>
+                  <span v-if="r.questionReady === false" class="queue-row__pending">首次作答时 AI 现场出题</span>
+                </div>
+                <div v-if="r.documentTitle" class="queue-row__src">
+                  来源：<span>《{{ r.documentTitle }}》</span>
                 </div>
               </div>
             </div>
@@ -228,8 +406,10 @@ const optionClass = (key: string) => {
         <!-- 答题 / 反馈 -->
         <div v-else-if="phase === 'answering' || phase === 'feedback'" class="quiz">
           <div class="quiz__head">
-            <span v-if="currentItem?.subject" class="badge badge--wait">{{ currentItem?.subject }}</span>
+            <span v-if="currentItem?.courseName" class="badge badge--ok">{{ currentItem?.courseName }}</span>
+            <span v-else-if="currentItem?.subject" class="badge badge--wait">{{ currentItem?.subject }}</span>
             <span class="quiz__kp">{{ currentItem?.name }}</span>
+            <span v-if="currentItem?.documentTitle" class="quiz__src">来源《{{ currentItem.documentTitle }}》</span>
           </div>
 
           <div class="quiz__stem">{{ question?.stem }}</div>
@@ -272,6 +452,14 @@ const optionClass = (key: string) => {
 
           <div class="quiz__actions">
             <template v-if="phase === 'answering'">
+              <button
+                class="btn btn--ghost"
+                :disabled="regenerating || submitting"
+                title="让 AI 按这个知识点的资料重新出一道题"
+                @click="changeQuestion"
+              >
+                {{ regenerating ? '出题中…' : '换一题' }}
+              </button>
               <button class="btn btn--primary" :disabled="!selectedKey || submitting" @click="submit">
                 {{ submitting ? '判定中…' : '提交答案' }}
               </button>
@@ -857,6 +1045,195 @@ const optionClass = (key: string) => {
   /* idle 时主卡已经是完整队列清单，右栏「接下来」是同一份列表的紧凑版，窄屏不重复展示 */
   .next-card--dup {
     display: none;
+  }
+}
+
+/* ---------- 按课程复习：课程条 / 来源 / 换一题 ---------- */
+.course-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--card);
+}
+
+.course-bar__label {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.course-bar__chips {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text-2);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:hover:not(:disabled) {
+    border-color: var(--primary-soft2);
+  }
+
+  &.is-active {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-weight: 650;
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+}
+
+.cchip__n {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--sunken);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.cchip.is-active .cchip__n {
+  background: var(--card);
+  color: var(--primary);
+}
+
+.course-bar__manage {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--primary);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.course-tip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  border: 1px dashed var(--line);
+  border-radius: var(--r);
+  background: var(--sunken);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.empty__acts {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.queue-row__src {
+  margin-top: 3px;
+  font-size: 10.5px;
+  color: var(--muted);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.queue-row__pending {
+  color: var(--primary);
+  font-size: 10.5px;
+}
+
+.quiz__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin-bottom: 10px;
+
+  .badge {
+    flex: 0 0 auto;
+  }
+}
+
+.quiz__kp {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.quiz__src {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+@media (max-width: 767.98px) {
+  .course-bar {
+    align-items: flex-start;
+    padding: 9px 10px;
+  }
+
+  .course-bar__chips {
+    flex-wrap: wrap;
+    width: 100%;
+    order: 3;
+  }
+
+  .course-bar__manage {
+    order: 2;
+    margin-left: 0;
+  }
+
+  .course-bar__label {
+    order: 1;
+  }
+
+  .cchip {
+    flex: 0 0 auto;
+  }
+
+  .quiz__head {
+    align-items: flex-start;
+  }
+
+  .quiz__src {
+    flex: 1 1 100%;
+    margin-left: 0;
+    text-align: left;
   }
 }
 </style>

@@ -620,6 +620,8 @@ public class DemoSeeder {
         q.setStem(stem);
         q.setCorrectKey(correctKey);
         q.setExplanation(explanation);
+        // 演示种子是固定题：标 SEED，学生取题时会优先按资料重新生成
+        q.setOrigin("SEED");
         q.setCreatedAt(OffsetDateTime.now());
         reviewQuestionMapper.insert(q);
 

@@ -262,7 +262,9 @@ public class MiscController {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", c.getId());
             m.put("name", c.getName());
-            m.put("docCount", c.getDocCount() == null ? 0 : c.getDocCount());
+            Long cnt = documentMapper.selectCount(Wrappers.<Document>lambdaQuery()
+                    .eq(Document::getUserId, uid).eq(Document::getCourseId, c.getId()));
+            m.put("docCount", cnt == null ? 0 : cnt.intValue());
             return m;
         }).toList());
     }

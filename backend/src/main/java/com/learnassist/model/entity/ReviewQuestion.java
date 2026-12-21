@@ -26,5 +26,8 @@ public class ReviewQuestion {
     /** 解析 */
     private String explanation;
 
+    /** 来源：GENERATED=模型按资料生成（可换一题）；SEED=早期固定演示题 */
+    private String origin;
+
     private OffsetDateTime createdAt;
 }

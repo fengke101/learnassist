@@ -47,6 +47,7 @@ public class CreateQuizTool implements AgentTool {
     private final ReviewOptionMapper reviewOptionMapper;
     private final DocumentChunkMapper chunkMapper;
     private final DocumentMapper documentMapper;
+    private final com.learnassist.mapper.CourseMapper courseMapper;
     private final ConversationMapper conversationMapper;
     private final ArtifactService artifactService;
     private final QuestionGenerator questionGenerator;
@@ -116,11 +117,19 @@ public class CreateQuizTool implements AgentTool {
             var g = generated.get(i);
             DocumentChunk c = origins.get(i);
 
+            // 资料已归入某门课程时，出的题自动进那门课的题库
+            Document srcDoc = c.getDocumentId() == null ? null : documentMapper.selectById(c.getDocumentId());
+            String point = g.point() == null ? "" : g.point().trim();
+            if (point.isEmpty()) {
+                point = topic;
+            }
             ReviewItem item = new ReviewItem();
             item.setUserId(ctx.getUserId());
+            item.setCourseId(srcDoc == null ? null : srcDoc.getCourseId());
             item.setDocumentId(c.getDocumentId());
             item.setChunkId(c.getId());
-            item.setName(topic + (generated.size() > 1 ? " · 题" + idx : ""));
+            item.setSubject(srcDoc == null || srcDoc.getCourseId() == null ? null : courseNameCache(srcDoc.getCourseId()));
+            item.setName(point + (generated.size() > 1 ? " · " + idx : ""));
             item.setMastery(0);
             item.setReviewCount(0);
             item.setDueAt(now);
@@ -133,6 +142,7 @@ public class CreateQuizTool implements AgentTool {
             q.setStem(g.stem());
             q.setCorrectKey(g.correctKey());
             q.setExplanation(g.explanation());
+            q.setOrigin("GENERATED");
             q.setCreatedAt(now);
             reviewQuestionMapper.insert(q);
 
@@ -170,6 +180,18 @@ public class CreateQuizTool implements AgentTool {
         }
         sb.append("请在回答里告诉学生已加入复习并提示去「复习」页作答；不要在回答里透露正确答案。");
         return sb.toString();
+    }
+
+    /** 课程名用作复习项学科标签（subject 列最长 64） */
+    private String courseNameCache(Long courseId) {
+        if (courseId == null) {
+            return null;
+        }
+        com.learnassist.model.entity.Course c = courseMapper.selectById(courseId);
+        if (c == null || c.getName() == null) {
+            return null;
+        }
+        return c.getName().length() > 64 ? c.getName().substring(0, 64) : c.getName();
     }
 
     private List<DocumentChunk> pickChunks(PipelineContext ctx, String topic, Long docId) {

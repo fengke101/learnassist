@@ -183,6 +183,8 @@ async function processFile(file: File) {
         uploadPercent.value = p
       },
       transcript: preTranscript,
+      // 当前文档库正筛选着某门课程时，新上传的资料直接归入这门课程
+      courseId: query.value.courseId,
     })
     toast.success(`《${file.name}》已上传，正在解析`)
     await reload()

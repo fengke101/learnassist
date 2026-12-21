@@ -21,6 +21,9 @@ public class Conversation {
 
     private Long sourceDocumentId;
 
+    /** 所属课程（课程·对话组）；为空表示未归课程 */
+    private Long courseId;
+
     private Integer messageCount;
 
     private OffsetDateTime createdAt;

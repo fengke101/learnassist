@@ -30,8 +30,9 @@ public class QuestionGenerator {
 
     private final ChatGenerator generator;
 
-    /** 生成结果 */
+    /** 生成结果（point = 提炼出的知识点名称，用作复习项标题） */
     public record GeneratedQuestion(
+            String point,
             String stem,
             List<Option> options,
             String correctKey,
@@ -50,15 +51,19 @@ public class QuestionGenerator {
         String system = """
                 你是出题老师。根据给定资料出一道单选题，考查对核心概念的理解，不要考记忆细节。
                 只输出 JSON，不要任何解释、不要 markdown 代码块。格式：
-                {"stem":"题干","options":[{"key":"A","text":"选项"},{"key":"B","text":"选项"},{"key":"C","text":"选项"},{"key":"D","text":"选项"}],"correctKey":"B","explanation":"解析"}
+                {"point":"知识点名称（不超过20字）","stem":"题干","options":[{"key":"A","text":"选项"},{"key":"B","text":"选项"},{"key":"C","text":"选项"},{"key":"D","text":"选项"}],"correctKey":"B","explanation":"解析"}
                 """;
 
         String user = "资料：\n" + truncate(content, 1200);
 
+        // DeepSeek 端点出题时关闭深度思考：更快更稳定，避免生成时超时
+        boolean deepseek = ep.baseUrl() != null && ep.baseUrl().toLowerCase().contains("deepseek");
+        String thinking = deepseek ? "OFF" : null;
+
         StringBuilder sb = new StringBuilder();
         try {
             generator.stream(
-                    new ChatGenerator.GenerateRequest(ep, system, user, 0.2, 800),
+                    new ChatGenerator.GenerateRequest(ep, system, user, 0.2, 800, thinking),
                     sb::append,
                     u -> {
                     });
@@ -83,6 +88,7 @@ public class QuestionGenerator {
 
         try {
             JsonNode root = MAPPER.readTree(json);
+            String point = root.path("point").asText("").trim();
             String stem = root.path("stem").asText("").trim();
             String correctKey = root.path("correctKey").asText("").trim();
             String explanation = root.path("explanation").asText("").trim();
@@ -111,7 +117,17 @@ public class QuestionGenerator {
                 return null;
             }
 
-            return new GeneratedQuestion(stem, options, correctKey.toUpperCase(), explanation);
+            if (point.isEmpty()) {
+                // 模型没给知识点名：从题干提炼一个短名（去掉末尾问号/标点）
+                point = stem.replaceAll("[？?。.！!：:，,；;\\s]+$", "");
+                if (point.length() > 20) {
+                    point = point.substring(0, 20);
+                }
+            }
+            if (point.length() > 60) {
+                point = point.substring(0, 60);
+            }
+            return new GeneratedQuestion(point, stem, options, correctKey.toUpperCase(), explanation);
         } catch (Exception e) {
             log.warn("题目 JSON 解析失败：{}", e.getMessage());
             return null;

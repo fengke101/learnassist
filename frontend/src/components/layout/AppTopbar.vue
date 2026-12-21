@@ -243,6 +243,11 @@ onBeforeUnmount(() => {
               {{ importing ? '导入中…' : '导入' }}
             </button>
           </div>
+          <RouterLink
+            to="/courses"
+            style="display: block; margin-top: 8px; font-size: 11.5px; color: var(--primary)"
+            @click="courseOpen = false"
+          >管理全部课程 →</RouterLink>
         </div>
       </div>
     </div>

@@ -21,6 +21,7 @@ export const routes: RouteRecordRaw[] = [
         meta: { title: '阅读器', bleed: true },
       },
       { path: 'chat', name: 'chat', component: () => import('@/views/ChatView.vue'), meta: { title: 'AI 对话', bleed: true } },
+      { path: 'courses', name: 'courses', component: () => import('@/views/CoursesView.vue'), meta: { title: '课程' } },
       { path: 'review', name: 'review', component: () => import('@/views/ReviewView.vue'), meta: { title: '复习' } },
       { path: 'stats', name: 'stats', component: () => import('@/views/StatsView.vue'), meta: { title: '学习统计' } },
       {
