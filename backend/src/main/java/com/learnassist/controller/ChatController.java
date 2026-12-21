@@ -62,7 +62,8 @@ public class ChatController {
     public ApiResult<ChatMessageVO> send(@PathVariable Long id,
                                          @Valid @RequestBody SendMessageDTO dto) {
         return ApiResult.ok(chatService.send(id, dto.getContent(), dto.getHelpLevel(),
-                dto.getPresetId(), authService.currentUserId()));
+                dto.getPresetId(), authService.currentUserId(),
+                dto.getEndpointId(), dto.getThinkingLevel()));
     }
 
     /**
@@ -85,7 +86,8 @@ public class ChatController {
                         dto.getPresetId(), userId, toFloats(dto.getQueryVector()),
                         delta -> push(emitter, "delta", delta),
                         tool -> push(emitter, "tool", tool),
-                        ev -> push(emitter, "ai", ev));
+                        ev -> push(emitter, "ai", ev),
+                        dto.getEndpointId(), dto.getThinkingLevel());
                 emitter.send(SseEmitter.event().name("done").data(vo));
                 emitter.complete();
             } catch (Exception e) {

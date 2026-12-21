@@ -33,6 +33,9 @@ public class LlmEndpointModel {
     @TableField("is_default")
     private Boolean isDefault;
 
+    /** 该模型能否直接识图（视觉多模态）；云端图片文字识别可选视觉模型直接读图 */
+    private Boolean vision;
+
     /** 最高优先级参数，覆盖 endpoint 与 model */
     @TableField(typeHandler = JsonbTypeHandler.class)
     private Map<String, Object> params;

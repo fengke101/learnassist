@@ -58,6 +58,21 @@ public interface ChatService {
                              Consumer<String> onDelta, Consumer<String> onTool,
                              Consumer<String> onAiEvent);
 
+    /**
+     * 同步发消息（可选链接与思考强度）。
+     *
+     * @param endpointId    对话页选的「链接」(llm_endpoint.id，scope=CHAT)；null = 默认链接
+     * @param thinkingLevel 思考强度 AUTO / OFF / HIGH / MAX；null = AUTO
+     */
+    ChatMessageVO send(Long conversationId, String content, String helpLevel,
+                       Long presetId, Long userId, Long endpointId, String thinkingLevel);
+
+    /** 流式发消息（带 AI 事件 + 链接/思考强度） */
+    ChatMessageVO sendStream(Long conversationId, String content, String helpLevel,
+                             Long presetId, Long userId, float[] queryVector,
+                             Consumer<String> onDelta, Consumer<String> onTool,
+                             Consumer<String> onAiEvent, Long endpointId, String thinkingLevel);
+
     /** 把一份文档挂到这个会话上，之后的检索会优先用它 */
     void attachDocument(Long conversationId, Long documentId, Long userId);
 

@@ -40,6 +40,9 @@ public class PipelineContext {
     /** 讨提示等场景跳过预生成（提示词优化 + 计划） */
     private boolean skipPreflight;
 
+    /** 思考强度：AUTO / OFF / HIGH / MAX（对话页选择；AUTO 不传额外参数） */
+    private String thinkingLevel;
+
     /** 本轮工具调用足迹（给前端展示与消息回放） */
     private List<ToolAction> toolTrace = new ArrayList<>();
 

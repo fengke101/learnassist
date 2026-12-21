@@ -272,7 +272,12 @@ export interface LlmConfigInput {
   baseUrl: string
   /** 编辑时留空表示不改 */
   apiKey?: string
-  model: string
+  /** 旧单模型字段（兼容）；新代码用 modelItems + defaultModel */
+  model?: string
+  /** 这条链接下的全部模型 */
+  modelItems?: { model: string; vision?: boolean }[]
+  /** 默认模型（须在 modelItems 中） */
+  defaultModel?: string
   dim?: number
   isDefault?: boolean
   /** 自定义请求参数，如 top_p、frequency_penalty、response_format */
@@ -325,13 +330,25 @@ export interface TaskItem {
 
 export type LlmScope = 'CHAT' | 'EMBED' | 'ASR' | 'OCR'
 
+export interface LlmModelInLink {
+  model: string
+  /** 可直接识图（视觉多模态） */
+  vision?: boolean
+  /** 该链接的默认模型 */
+  isDefault?: boolean
+}
+
+/** 一条「链接」= baseUrl + API Key + 用途；下面可以挂多个模型 */
 export interface LlmConfig {
   id: number
   name: string
   scope: LlmScope
   baseUrl: string
   apiKeyMasked: string
+  /** 默认模型（兼容旧字段；= models 中 isDefault 的那个） */
   model: string
+  /** 链接下的全部模型 */
+  models?: LlmModelInLink[]
   dim?: number
   isDefault: boolean
   /** 自定义请求参数 */

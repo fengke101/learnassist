@@ -4,7 +4,9 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.learnassist.common.exception.BizException;
 import com.learnassist.common.exception.ErrorCode;
 import com.learnassist.mapper.LlmEndpointMapper;
+import com.learnassist.mapper.LlmEndpointModelMapper;
 import com.learnassist.model.entity.LlmEndpoint;
+import com.learnassist.model.entity.LlmEndpointModel;
 import com.learnassist.service.AppConfigService;
 import com.learnassist.support.llm.crypto.ApiKeyCipher;
 import lombok.RequiredArgsConstructor;
@@ -35,6 +37,7 @@ public class CloudEndpointPicker {
 
     private final AppConfigService appConfigService;
     private final LlmEndpointMapper endpointMapper;
+    private final LlmEndpointModelMapper endpointModelMapper;
     private final ApiKeyCipher cipher;
 
     /** scope → user_config 键；不认识的作用域返回 null */
@@ -72,7 +75,7 @@ public class CloudEndpointPicker {
             Long id = Long.parseLong(raw.trim());
             LlmEndpoint ep = endpointMapper.selectById(id);
             if (ep == null || !userId.equals(ep.getUserId())
-                    || !scope.equalsIgnoreCase(ep.getScope())
+                    || !validForScope(ep, scope)
                     || !"ACTIVE".equals(ep.getStatus())) {
                 return null;
             }
@@ -81,6 +84,35 @@ public class CloudEndpointPicker {
             log.warn("cloud-endpoint 配置值不是数字（key={}）：{}", key, raw);
             return null;
         }
+    }
+
+    /**
+     * 这条链接能不能用于某用途：普通情况必须同 scope；
+     * 例外：图片文字识别(OCR) 允许直接选「带视觉模型的对话链接」——视觉模型可直接读图。
+     */
+    private boolean validForScope(LlmEndpoint ep, String scope) {
+        if (scope.equalsIgnoreCase(ep.getScope())) {
+            return true;
+        }
+        return SCOPE_OCR.equalsIgnoreCase(scope)
+                && "CHAT".equalsIgnoreCase(ep.getScope())
+                && visionBinding(ep.getId()) != null;
+    }
+
+    /** 该链接下标记为「视觉」的模型（优先默认模型）；没有返回 null */
+    public LlmEndpointModel visionBinding(Long endpointId) {
+        if (endpointId == null) {
+            return null;
+        }
+        List<LlmEndpointModel> list = endpointModelMapper.selectList(
+                Wrappers.<LlmEndpointModel>lambdaQuery()
+                        .eq(LlmEndpointModel::getEndpointId, endpointId)
+                        .eq(LlmEndpointModel::getVision, true)
+                        .eq(LlmEndpointModel::getEnabled, true)
+                        .orderByDesc(LlmEndpointModel::getIsDefault)
+                        .orderByAsc(LlmEndpointModel::getId)
+                        .last("limit 1"));
+        return list.isEmpty() ? null : list.get(0);
     }
 
     /** 选中的优先，否则该用户该类型的默认/最早一条；没有返回 null */
@@ -140,7 +172,11 @@ public class CloudEndpointPicker {
             if (ep == null || !userId.equals(ep.getUserId())) {
                 throw new BizException(ErrorCode.NOT_FOUND, "这套模型配置不存在或不属于你");
             }
-            if (!scope.equalsIgnoreCase(ep.getScope())) {
+            if (!validForScope(ep, scope)) {
+                if (SCOPE_OCR.equalsIgnoreCase(scope) && "CHAT".equalsIgnoreCase(ep.getScope())) {
+                    throw new BizException(ErrorCode.PARAM_INVALID,
+                            "所选对话链接里没有标记为「视觉」的模型，不能用于图片文字识别");
+                }
                 throw new BizException(ErrorCode.PARAM_INVALID, "这套配置的用途不是「" + scope + "」");
             }
             if (!"ACTIVE".equals(ep.getStatus())) {

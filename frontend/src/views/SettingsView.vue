@@ -62,13 +62,22 @@ const { data: configs, loading: loadingConfigs, reload: reloadConfigs } = useAsy
 )
 
 const picked = ref<string>('deepseek')
+interface ModelRow {
+  model: string
+  vision: boolean
+}
 const form = reactive({
   name: '',
   scope: 'CHAT' as LlmScope,
   baseUrl: '',
   apiKey: '',
-  model: '',
+  isDefault: false,
+  /** 这条链接下的模型（同一 Base URL + Key 共用一条链接） */
+  models: [] as ModelRow[],
+  /** 默认模型（必须是 models 之一） */
+  defaultModel: '',
 })
+const modelDraft = ref('')
 
 const pickedPreset = computed(() => presets.value.find((p) => p.key === picked.value) ?? null)
 
@@ -82,18 +91,88 @@ function modelsForScope(p: ProviderPreset | null | undefined, scope: LlmScope): 
 
 const modelOptions = computed(() => modelsForScope(pickedPreset.value, form.scope))
 
-// 选厂商时自动带出 Base URL 与默认模型。
-// immediate 让首屏也走一次：预设是异步加载的，等它到了要补填。
+/** 模型输入建议：拉回来的模型 + 厂商预设里的 */
+const modelSuggestions = computed(() => {
+  const out: string[] = []
+  for (const m of remoteModels.value) out.push(m.id)
+  for (const m of modelOptions.value) if (!out.includes(m)) out.push(m)
+  return out
+})
+/** 还没加进链接的候选（快捷添加） */
+const quickModels = computed(() =>
+  modelSuggestions.value.filter((m) => !form.models.some((x) => x.model === m)),
+)
+
+/** 按模型名猜是否视觉模型（已知视觉模型如 gpt-4o；拿不准的由用户勾选） */
+function guessVision(model: string): boolean {
+  return /(gpt-4o|gpt-4\.1|gpt-5|o[34]-|vision|omni|qvq|glm-4v|-vl\b)/i.test(model)
+}
+
+function addModel(name?: string) {
+  const raw = (name ?? modelDraft.value).trim()
+  if (!raw) return
+  if (form.models.some((m) => m.model === raw)) {
+    toast.info('模型「' + raw + '」已经在链接里了')
+    modelDraft.value = ''
+    return
+  }
+  if (form.models.length >= 30) {
+    toast.info('一条链接最多 30 个模型')
+    return
+  }
+  form.models.push({ model: raw, vision: guessVision(raw) })
+  if (!form.defaultModel) form.defaultModel = raw
+  modelDraft.value = ''
+}
+
+function removeModel(i: number) {
+  const [gone] = form.models.splice(i, 1)
+  if (gone && form.defaultModel === gone.model) {
+    form.defaultModel = form.models[0]?.model ?? ''
+  }
+}
+
+// 选厂商时自动带出 Base URL 与名称；新建时把预设里的第一个模型补进来（编辑已有链接不擅自改模型）
 watch(
-  [picked, () => form.scope, () => presets.value.length],
+  picked,
   () => {
     const p = pickedPreset.value
     if (!p) return
     form.baseUrl = p.baseUrl
-    if (!form.name) form.name = p.name
-    form.model = modelsForScope(p, form.scope)[0] ?? ''
+    if (!form.name.trim()) form.name = p.name
+    if (editingId.value == null && form.models.length === 0) {
+      const first = modelsForScope(p, form.scope)[0]
+      if (first) addModel(first)
+    }
   },
   { immediate: true },
+)
+
+watch(
+  () => form.scope,
+  (scope) => {
+    if (editingId.value == null && form.models.length === 0) {
+      const first = modelsForScope(pickedPreset.value, scope)[0]
+      if (first) addModel(first)
+    }
+  },
+)
+
+watch(
+  () => presets.value.length,
+  () => {
+    if (!form.baseUrl.trim()) {
+      const p = pickedPreset.value
+      if (p) {
+        form.baseUrl = p.baseUrl
+        if (!form.name.trim()) form.name = p.name
+      }
+    }
+    if (editingId.value == null && form.models.length === 0) {
+      const first = modelsForScope(pickedPreset.value, form.scope)[0]
+      if (first) addModel(first)
+    }
+  },
 )
 
 /* ---------------- 新增 / 编辑 / 保存 ---------------- */
@@ -103,18 +182,24 @@ const saving = ref(false)
 function startCreate() {
   editingId.value = null
   form.apiKey = ''
+  form.isDefault = false
+  form.models = []
+  form.defaultModel = ''
+  modelDraft.value = ''
   params.value = []
   remoteModels.value = []
   testResult.value = null
   testError.value = ''
-  manualModel.value = false
 
   // 主动按当前选中的厂商预填，避免用户面对空白表单
   picked.value = 'deepseek'
   const p = presets.value.find((x) => x.key === 'deepseek')
   form.name = p?.name ?? ''
   form.baseUrl = p?.baseUrl ?? ''
-  form.model = modelsForScope(p, form.scope)[0] ?? ''
+  if (p && (form.scope === 'CHAT' || form.scope === 'EMBED')) {
+    const first = modelsForScope(p, form.scope)[0]
+    if (first) addModel(first)
+  }
 }
 
 function startEdit(c: LlmConfig) {
@@ -122,8 +207,17 @@ function startEdit(c: LlmConfig) {
   form.name = c.name
   form.scope = c.scope
   form.baseUrl = c.baseUrl
-  form.model = c.model
   form.apiKey = ''
+  form.isDefault = !!c.isDefault
+  const list = c.models?.length ? c.models : c.model ? [{ model: c.model, isDefault: true, vision: false }] : []
+  form.models = list.map((m) => ({ model: m.model, vision: !!m.vision }))
+  form.defaultModel = list.find((m) => m.isDefault)?.model ?? list[0]?.model ?? ''
+  modelDraft.value = ''
+  remoteModels.value = []
+  testResult.value = null
+  testError.value = ''
+  const hit = presets.value.find((p) => p.baseUrl && p.baseUrl.toLowerCase() === c.baseUrl.toLowerCase())
+  if (hit) picked.value = hit.key
   params.value = Object.entries(c.extraParams ?? {}).map(([key, value]) => ({
     key,
     value: String(value),
@@ -139,13 +233,20 @@ async function onSave() {
     toast.info('填写 Base URL')
     return
   }
-  if (!form.model && (form.scope === 'CHAT' || form.scope === 'EMBED')) {
-    toast.info('选择或填写模型名')
+  const models = form.models
+    .map((m) => ({ model: m.model.trim(), vision: m.vision }))
+    .filter((m, i, arr) => m.model && arr.findIndex((x) => x.model === m.model) === i)
+  if (!models.length && (form.scope === 'CHAT' || form.scope === 'EMBED')) {
+    toast.info('至少添加一个模型（Base URL 与 Key 相同的模型放在同一条链接里）')
     return
   }
   if (editingId.value == null && !form.apiKey.trim()) {
     toast.info('新建配置需要填写 API Key')
     return
+  }
+  let defaultModel = form.defaultModel
+  if (!models.some((m) => m.model === defaultModel)) {
+    defaultModel = models[0]?.model ?? ''
   }
   saving.value = true
   try {
@@ -155,13 +256,14 @@ async function onSave() {
         scope: form.scope,
         baseUrl: form.baseUrl.trim(),
         apiKey: form.apiKey.trim() || undefined,
-        model: form.model.trim(),
-        isDefault: !configs.value.length,
+        modelItems: models,
+        defaultModel,
+        isDefault: form.isDefault || (!editingId.value && !configs.value.length),
         extraParams: buildExtraParams(),
       },
       editingId.value ?? undefined,
     )
-    toast.success(editingId.value ? '配置已更新' : '配置已保存')
+    toast.success(editingId.value ? '链接已更新' : '链接已保存（相同 Base URL 与 Key 的模型会自动合并到同一条链接）')
     form.apiKey = ''
     await reloadConfigs()
     void loadCloudSelection()
@@ -184,12 +286,6 @@ async function onRemoveConfig(c: LlmConfig) {
   }
 }
 
-/** 下拉可选项：优先用接口拉回来的，没有就用预设里的 */
-const selectableModels = computed<string[]>(() => {
-  if (remoteModels.value.length) return remoteModels.value.map((m) => m.id)
-  return modelOptions.value
-})
-
 const testing = ref(false)
 const testResult = ref<ConnectionTestResult | null>(null)
 const testError = ref('')
@@ -206,7 +302,7 @@ async function onTest() {
     testResult.value = await llmConfigApi.testDraft({
       baseUrl: form.baseUrl.trim(),
       apiKey: form.apiKey.trim(),
-      model: form.model,
+      model: form.defaultModel || form.models[0]?.model || '',
     })
   } catch (e) {
     testError.value = errorText(e)
@@ -219,7 +315,6 @@ async function onTest() {
 /* ---------------- 获取模型列表 ---------------- */
 const remoteModels = ref<RemoteModel[]>([])
 const fetchingModels = ref(false)
-const manualModel = ref(false)
 
 async function onFetchModels() {
   if (!form.baseUrl.trim()) {
@@ -241,11 +336,7 @@ async function onFetchModels() {
       toast.info('该地址没有返回可用模型')
       return
     }
-    manualModel.value = false
-    if (!form.model || !list.some((m) => m.id === form.model)) {
-      form.model = list[0]!.id
-    }
-    toast.success('已获取 ' + list.length + ' 个模型')
+    toast.success('已获取 ' + list.length + ' 个模型，可点下方快捷添加')
   } catch (e) {
     toast.error(errorText(e))
   } finally {
@@ -658,6 +749,14 @@ const savingCloud = ref<CloudSelectionScope | ''>('')
 const asrConfigs = computed(() => configs.value.filter((c) => c.scope === 'ASR'))
 const ocrConfigs = computed(() => configs.value.filter((c) => c.scope === 'OCR'))
 const embedConfigs = computed(() => configs.value.filter((c) => c.scope === 'EMBED'))
+/** 带视觉模型的对话链接：图片文字识别可直接选它，由视觉模型直接读图 */
+const ocrVisionConfigs = computed(() =>
+  configs.value.filter((c) => c.scope === 'CHAT' && (c.models ?? []).some((m) => m.vision)),
+)
+function visionModelOf(c: LlmConfig): string {
+  const list = c.models ?? []
+  return (list.find((m) => m.vision && m.isDefault) ?? list.find((m) => m.vision))?.model ?? ''
+}
 
 async function loadCloudSelection() {
   try {
@@ -694,7 +793,6 @@ async function onPickCloud(scope: CloudSelectionScope, e: Event) {
 /** 对应用途还没有配置时：带着用途跳到新增表单 */
 function goCreateScope(scope: LlmScope) {
   form.scope = scope
-  manualModel.value = scope === 'ASR' || scope === 'OCR'
   startCreate()
   document.getElementById('set-provider')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
@@ -828,41 +926,78 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
           </label>
 
           <div class="field">
-            <span>模型</span>
+            <span>模型（一条链接可放多个；Base URL 与 API Key 相同的模型合并为同一条链接）</span>
+
+            <div v-if="form.models.length" class="mlist">
+              <div v-for="(m, i) in form.models" :key="m.model" class="mrow">
+                <label class="mrow__def" title="设为这条链接的默认模型">
+                  <input v-model="form.defaultModel" type="radio" name="default-model" :value="m.model" />
+                  默认
+                </label>
+                <span class="mrow__name">{{ m.model }}</span>
+                <label
+                  v-if="form.scope === 'CHAT'"
+                  class="mrow__vision"
+                  title="该模型可以直接识图（供图片文字识别的视觉模型模式选用）"
+                >
+                  <input v-model="m.vision" type="checkbox" />
+                  视觉
+                </label>
+                <button class="param-del" title="移除模型" @click="removeModel(i)">×</button>
+              </div>
+            </div>
+            <div v-else class="params-empty">
+              还没有模型；在下面输入模型名或点快捷模型添加。
+            </div>
+
             <div class="model-row">
               <input
-                v-if="manualModel || form.scope === 'ASR' || form.scope === 'OCR'"
-                v-model="form.model"
+                v-model="modelDraft"
                 class="input input--mono"
+                list="model-suggest-list"
                 :placeholder="
                   form.scope === 'OCR'
                     ? '模型/服务名（可选，如 paddleocr）'
                     : form.scope === 'ASR'
                       ? '模型/服务名（可选，如 whisper-1）'
-                      : '手动输入模型名'
+                      : '输入模型名，如 deepseek-flash / gpt-4o'
                 "
+                @keydown.enter.prevent="addModel()"
               />
-              <select v-else v-model="form.model" class="input">
-                <option v-if="!selectableModels.length" value="">请先点右侧「获取模型」</option>
-                <option v-for="m in selectableModels" :key="m" :value="m">{{ m }}</option>
-              </select>
-
-              <template v-if="form.scope === 'CHAT' || form.scope === 'EMBED'">
-                <button class="btn btn--sm" :disabled="fetchingModels" @click="onFetchModels">
-                  {{ fetchingModels ? '获取中…' : '获取模型' }}
-                </button>
-                <button class="btn btn--sm btn--ghost" @click="manualModel = !manualModel">
-                  {{ manualModel ? '从列表选' : '手动输入' }}
-                </button>
-              </template>
+              <datalist id="model-suggest-list">
+                <option v-for="m in modelSuggestions" :key="m" :value="m" />
+              </datalist>
+              <button class="btn btn--sm" :disabled="!modelDraft.trim()" @click="addModel()">添加模型</button>
+              <button class="btn btn--sm btn--ghost" :disabled="fetchingModels" @click="onFetchModels">
+                {{ fetchingModels ? '获取中…' : '获取模型列表' }}
+              </button>
             </div>
+
+            <div v-if="quickModels.length" class="mquick">
+              <span class="hint">快捷添加：</span>
+              <button
+                v-for="m in quickModels.slice(0, 8)"
+                :key="m"
+                type="button"
+                class="chip"
+                @click="addModel(m)"
+              >
+                + {{ m }}
+              </button>
+            </div>
+
             <small class="hint">
-              <template v-if="form.scope === 'ASR' || form.scope === 'OCR'">
-                {{ form.scope === 'OCR' ? '识图' : '语音' }}云端端点直接用这里的 Base URL（可带 API Key 与模型名）；设置页对应模式选中它即可。
+              <template v-if="form.scope === 'CHAT'">
+                这些模型共用上面的 Base URL 与 API Key；默认模型是对话页选中该链接时使用的模型。
+                勾选「视觉」表示该模型可直接识图（图片文字识别的云端可选它直接读图）。
+              </template>
+              <template v-else-if="form.scope === 'EMBED'">
+                向量链接至少一个模型；云端「向量检索」选中这条链接时用默认模型。
               </template>
               <template v-else>
-                {{ remoteModels.length ? '已拉取 ' + remoteModels.length + ' 个可用模型' : '填好 Base URL 与 Key 后可一键拉取模型列表' }}
+                {{ form.scope === 'OCR' ? '识图' : '语音' }}端点用这里的 Base URL（API Key 以 Bearer 头发送）；模型可留空。
               </template>
+              <template v-if="remoteModels.length"> 已拉取 {{ remoteModels.length }} 个可用模型。</template>
             </small>
           </div>
 
@@ -953,8 +1088,8 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
 
         <section id="set-models" class="card block">
           <div class="block__head">
-            <span class="block__title">已配置的模型</span>
-            <span class="block__sub">{{ configs.length }} 个</span>
+            <span class="block__title">已配置的链接</span>
+            <span class="block__sub">{{ configs.length }} 条</span>
             <button class="block__refresh" @click="reloadConfigs()"><AppIcon name="refresh" :size="13" /></button>
           </div>
 
@@ -964,8 +1099,8 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
 
           <div v-else-if="!configs.length" class="empty">
             <div class="empty__ico"><AppIcon name="card" :size="22" /></div>
-            <div class="empty__title">还没有配置任何模型</div>
-            <div class="empty__desc">先在左边选一个厂商，填入自己的 API Key 并保存。</div>
+            <div class="empty__title">还没有配置任何链接</div>
+            <div class="empty__desc">先在左边选一个厂商，填入 Base URL 与 API Key，添加模型后保存。</div>
           </div>
 
           <div v-else class="models">
@@ -977,15 +1112,30 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
                 />
               </div>
               <div class="model__main">
-                <div class="model__name">{{ c.name }}</div>
+                <div class="model__name">
+                  {{ c.name }}
+                  <span class="mtag mtag--scope">{{ scopeLabel[c.scope] }}</span>
+                </div>
                 <div class="model__meta">
-                  {{ c.model || '—' }} · {{ c.apiKeyMasked }}{{ c.dim ? ' · ' + c.dim + ' 维' : '' }}
+                  {{ c.baseUrl }} · {{ c.apiKeyMasked }}{{ c.dim ? ' · ' + c.dim + ' 维' : '' }}
+                </div>
+                <div class="mchips">
+                  <template v-if="c.models && c.models.length">
+                    <span
+                      v-for="m in c.models"
+                      :key="m.model || 'empty'"
+                      class="mtag"
+                      :class="{ 'is-default': m.isDefault, 'is-vision': m.vision }"
+                    >{{ m.model || '（未填模型）' }}{{ m.isDefault ? ' · 默认' : '' }}{{ m.vision ? ' · 视觉' : '' }}</span>
+                  </template>
+                  <span v-else-if="c.model" class="mtag is-default">{{ c.model }} · 默认</span>
+                  <span v-else class="mtag">未填模型</span>
                 </div>
               </div>
               <span class="badge" :class="c.isDefault ? 'badge--ok' : 'badge--wait'">
-                {{ c.isDefault ? '默认' : scopeLabel[c.scope] }}
+                {{ c.isDefault ? '默认链接' : scopeLabel[c.scope] }}
               </span>
-              <button class="model__del" title="删除这套配置" @click.stop="onRemoveConfig(c)">
+              <button class="model__del" title="删除这条链接（含其模型）" @click.stop="onRemoveConfig(c)">
                 <AppIcon name="x" :size="12" />
               </button>
             </div>
@@ -1252,12 +1402,12 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
             <span class="mode-card__title">云端 API</span>
             <span v-if="ocrMode === 'cloud'" class="mode-card__on">当前</span>
           </div>
-          <p class="mode-card__desc">用上方「模型配置」里已配好的「识图」端点识别</p>
+          <p class="mode-card__desc">用上方已配好的「识图」端点，或带视觉模型的对话链接直接识图</p>
           <ul class="mode-card__pros">
             <li>识别准确率更高，适合复杂版面</li>
-            <li>不占本地算力和内存</li>
+            <li>支持视觉的对话模型可直接读图，无需另配 OCR 服务</li>
           </ul>
-          <div class="mode-card__cost">代价：图片会离开本机 · 需先在模型配置里加一套「识图」端点 · 按服务计费</div>
+          <div class="mode-card__cost">代价：图片会离开本机 · 需先在模型配置里配好识图端点或视觉模型 · 按服务计费</div>
         </button>
 
         <button
@@ -1289,13 +1439,23 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
             @change="onPickCloud('OCR', $event)"
           >
             <option value="">自动（默认 / 第一套「识图」配置）</option>
-            <option v-for="c in ocrConfigs" :key="c.id" :value="c.id">{{ c.name }} · {{ c.baseUrl }}</option>
+            <optgroup v-if="ocrConfigs.length" label="外部识图端点（用途：识图）">
+              <option v-for="c in ocrConfigs" :key="c.id" :value="c.id">{{ c.name }} · {{ c.baseUrl }}</option>
+            </optgroup>
+            <optgroup v-if="ocrVisionConfigs.length" label="视觉对话模型（直接读图）">
+              <option v-for="c in ocrVisionConfigs" :key="'v' + c.id" :value="c.id">
+                {{ c.name }} · {{ visionModelOf(c) }}（视觉）
+              </option>
+            </optgroup>
           </select>
           <small class="hint">
-            直接复用上方「模型配置」里用途为「识图」的配置；没配任何识图端点时，图片会解析失败但原文件仍保留。
-            <template v-if="!ocrConfigs.length">
-              还没有「识图」类型的配置。
+            可选外部「识图」端点（POST 原始图片字节），也可以选带视觉模型的对话链接——直接把图片交给视觉模型读图。
+            <template v-if="!ocrConfigs.length && !ocrVisionConfigs.length">
+              还没有可用的识图端点或视觉模型。
               <button type="button" class="link-btn" @click="goCreateScope('OCR')">去新增识图配置</button>
+            </template>
+            <template v-else-if="!ocrVisionConfigs.length">
+              想直接用视觉模型读图：在上方对话链接的模型列表里勾选「视觉」。
             </template>
           </small>
         </label>
@@ -1307,7 +1467,13 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
           ✅ OCR 模型已就绪（已缓存，退出浏览器重进不会重新下载）
         </template>
         <template v-else-if="ocrMissing">
-          ❌ 缺少：{{ ocrMissing.join('、') }} —— 运行 <code>scripts/fetch-models.sh</code>
+          ❌ 缺少：{{ ocrMissing.join('、') }}
+          <template v-if="ocrMissing.length === 1 && ocrMissing[0] === 'OCR 中文语言包（chi_sim）'">
+            —— 首次识别时会自动加载语言包（约 1.7 MB），不用手动处理
+          </template>
+          <template v-else>
+            —— 运行时静态文件未部署完整，请确认前端构建包含 public/tesseract
+          </template>
         </template>
       </p>
     </section>
@@ -2289,6 +2455,135 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
 @media (max-width: 767.98px) {
   .cols {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- 链接 + 多模型编辑 / 视觉标记 ---------- */
+.mlist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.mrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--card);
+  font-size: 12px;
+
+  &__def,
+  &__vision {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--muted);
+    font-size: 11px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  &__name {
+    flex: 1;
+    min-width: 0;
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 12px;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+
+  .param-del {
+    flex: 0 0 auto;
+  }
+}
+
+.mquick {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.mquick .chip {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--primary-soft2);
+  border-radius: 12px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.mchips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.mtag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--sunken);
+  color: var(--text-2);
+  font-size: 10.5px;
+  white-space: nowrap;
+
+  &.is-default {
+    background: var(--green-soft);
+    color: var(--green);
+    font-weight: 600;
+  }
+
+  &.is-vision {
+    background: var(--blue-soft);
+    color: var(--blue);
+  }
+
+  &--scope {
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-weight: 500;
+    margin-left: 4px;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .mrow {
+    gap: 6px;
+    padding: 7px 8px;
+
+    &__def,
+    &__vision {
+      min-height: 32px;
+    }
+
+    .param-del {
+      width: 32px;
+      height: 32px;
+    }
+  }
+
+  .model-row {
+    flex-wrap: wrap;
+
+    > input {
+      flex: 1 1 100%;
+    }
   }
 }
 </style>

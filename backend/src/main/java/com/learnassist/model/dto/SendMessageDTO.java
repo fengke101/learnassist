@@ -20,4 +20,10 @@ public class SendMessageDTO {
 
     /** 浏览器端本地语义模型（MiniLM）算好的查询向量，384 维；本地语义检索模式才带 */
     private List<Float> queryVector;
+
+    /** 对话页选择的「链接」(llm_endpoint.id，scope=CHAT)；空 = 用户默认链接 */
+    private Long endpointId;
+
+    /** 思考强度：AUTO / OFF / HIGH / MAX；空 = AUTO */
+    private String thinkingLevel;
 }

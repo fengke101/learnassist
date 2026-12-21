@@ -51,11 +51,14 @@ public class ChatEndpointProvider {
         }
 
         for (LlmEndpoint ep : endpoints) {
+            // 一条链接可有多个模型：取默认模型（其次最早的）
             LlmEndpointModel binding = endpointModelMapper.selectOne(
                     Wrappers.<LlmEndpointModel>lambdaQuery()
                             .eq(LlmEndpointModel::getEndpointId, ep.getId())
+                            .orderByDesc(LlmEndpointModel::getIsDefault)
+                            .orderByAsc(LlmEndpointModel::getId)
                             .last("limit 1"));
-            if (binding == null || binding.getModelKey() == null) {
+            if (binding == null || binding.getModelKey() == null || binding.getModelKey().isBlank()) {
                 continue;
             }
             LlmProvider provider = providerMapper.selectById(ep.getProviderId());

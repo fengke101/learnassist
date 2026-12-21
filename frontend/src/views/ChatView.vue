@@ -7,6 +7,7 @@ import { embeddingModeApi } from '@/api/modules/misc'
 import { embedText } from '@/utils/localEmbedding'
 import { documentApi } from '@/api/modules/document'
 import { presetApi, type Preset } from '@/api/modules/preset'
+import { llmConfigApi } from '@/api/modules/llmConfig'
 import { helpEventApi } from '@/api/modules/helpEvent'
 import { useAsync } from '@/composables/useAsync'
 import { useLayoutStore } from '@/stores/layout'
@@ -14,7 +15,7 @@ import { anchorToQuery, formatUsage, helpLevelText } from '@/utils/doc'
 import { errorText, toast } from '@/utils/feedback'
 import MarkdownIt from 'markdown-it'
 import { artifactApi } from '@/api/modules/artifact'
-import type { AiArtifact, AiToolAction, ChatMessage, Citation, Conversation, HelpLevel } from '@/types/models'
+import type { AiArtifact, AiToolAction, ChatMessage, Citation, Conversation, HelpLevel, LlmConfig } from '@/types/models'
 
 const route = useRoute()
 const router = useRouter()
@@ -27,7 +28,10 @@ const SUGGESTIONS = [
   '时间片轮转的时间片设多大合适？',
 ]
 
-onMounted(() => layout.setAiAvailable(false))
+onMounted(() => {
+  layout.setAiAvailable(false)
+  void loadChatLinks()
+})
 onUnmounted(() => layout.setAiAvailable(true))
 
 /* ---------------- 会话列表 ---------------- */
@@ -252,6 +256,71 @@ function goReview() {
   void router.push('/review')
 }
 
+/* ---------------- 对话链接与思考强度 ---------------- */
+const CHAT_ENDPOINT_KEY = 'la-chat-endpoint'
+const THINKING_KEY = 'la-chat-thinking'
+
+type ThinkingLevel = 'AUTO' | 'OFF' | 'HIGH' | 'MAX'
+const THINKING_OPTIONS: { value: ThinkingLevel; label: string }[] = [
+  { value: 'AUTO', label: '自动' },
+  { value: 'OFF', label: '关闭' },
+  { value: 'HIGH', label: '高' },
+  { value: 'MAX', label: '最大' },
+]
+
+function readEndpointSelection(): number | null {
+  try {
+    const raw = localStorage.getItem(CHAT_ENDPOINT_KEY)
+    const n = raw ? Number(raw) : NaN
+    return Number.isFinite(n) && n > 0 ? n : null
+  } catch {
+    return null
+  }
+}
+
+function readThinking(): ThinkingLevel {
+  try {
+    const v = localStorage.getItem(THINKING_KEY)
+    return v === 'OFF' || v === 'HIGH' || v === 'MAX' ? v : 'AUTO'
+  } catch {
+    return 'AUTO'
+  }
+}
+
+const chatLinks = ref<LlmConfig[]>([])
+/** 选中的对话链接（设置页模型配置里的链接 id）；null = 默认链接 */
+const chatEndpointId = ref<number | null>(readEndpointSelection())
+/** 思考强度：选择后随请求发给后端，映射到模型的思考开关/强度参数 */
+const thinkingLevel = ref<ThinkingLevel>(readThinking())
+
+watch(chatEndpointId, (v) => {
+  try {
+    if (v == null) localStorage.removeItem(CHAT_ENDPOINT_KEY)
+    else localStorage.setItem(CHAT_ENDPOINT_KEY, String(v))
+  } catch {
+    /* 忽略本地存储失败 */
+  }
+})
+watch(thinkingLevel, (v) => {
+  try {
+    localStorage.setItem(THINKING_KEY, v)
+  } catch {
+    /* 忽略本地存储失败 */
+  }
+})
+
+async function loadChatLinks() {
+  try {
+    const list = await llmConfigApi.list()
+    chatLinks.value = list.filter((c) => c.scope === 'CHAT')
+    if (chatEndpointId.value != null && !chatLinks.value.some((c) => c.id === chatEndpointId.value)) {
+      chatEndpointId.value = null
+    }
+  } catch {
+    chatLinks.value = []
+  }
+}
+
 /* ---------------- 附件与提示 ---------------- */
 const attachInput = ref<HTMLInputElement | null>(null)
 const uploading = ref(false)
@@ -356,6 +425,8 @@ async function onSend() {
         content,
         helpLevel.value ?? undefined,
         presetId.value,
+        chatEndpointId.value,
+        thinkingLevel.value,
       )
       localMessages.value.push(reply)
     }
@@ -422,6 +493,8 @@ async function sendWithStream(cid: number, content: string) {
       onToolCall,
       queryVector,
       onAiEvent,
+      chatEndpointId.value,
+      thinkingLevel.value,
     )
     toolStatus.value = ''
     phaseLine.value = ''
@@ -482,6 +555,23 @@ function openCitation(c: Citation) {
         <select v-model="presetId" class="sel">
           <option :value="null">跟随规则</option>
           <option v-for="p in presets" :key="p.id" :value="p.id">{{ p.name }}</option>
+        </select>
+      </div>
+
+      <div class="chat__mode chat__mode--inline">
+        <span>链接</span>
+        <select v-model="chatEndpointId" class="sel" title="这次对话使用哪条模型链接（在上方模型配置里配置）">
+          <option :value="null">默认链接</option>
+          <option v-for="c in chatLinks" :key="c.id" :value="c.id">
+            {{ c.name }} · {{ c.model || '—' }}
+          </option>
+        </select>
+      </div>
+
+      <div class="chat__mode chat__mode--inline">
+        <span>思考</span>
+        <select v-model="thinkingLevel" class="sel" title="思考强度（适用支持思考参数的模型，如 DeepSeek）">
+          <option v-for="t in THINKING_OPTIONS" :key="t.value" :value="t.value">{{ t.label }}</option>
         </select>
       </div>
 
@@ -720,6 +810,10 @@ function openCitation(c: Citation) {
     font-size: 11px;
     color: var(--muted);
     white-space: nowrap;
+
+    &--inline {
+      margin-left: 0;
+    }
   }
 
   &__body {
@@ -1485,6 +1579,10 @@ function openCitation(c: Citation) {
   .msg__plan-head {
     flex-wrap: wrap;
     row-gap: 2px;
+  }
+
+  .chat__mode .sel {
+    max-width: 132px;
   }
 
   .msg__plan-goal {

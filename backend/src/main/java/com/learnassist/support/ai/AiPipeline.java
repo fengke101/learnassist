@@ -237,7 +237,7 @@ public class AiPipeline {
                 result = toolGenerator.streamWithTools(
                         new ChatGenerator.ToolStreamRequest(
                                 ctx.getEndpoint(), messages,
-                                temperature(ctx), maxTokens(ctx), tools),
+                                temperature(ctx), maxTokens(ctx), tools, ctx.getThinkingLevel()),
                         delta -> {
                             roundText.append(delta);
                             anyDelta[0] = true;
@@ -314,7 +314,7 @@ public class AiPipeline {
             try {
                 ChatGenerator.ToolStreamResult tail = toolGenerator.streamWithTools(
                         new ChatGenerator.ToolStreamRequest(ctx.getEndpoint(), messages,
-                                temperature(ctx), maxTokens(ctx), List.of()),
+                                temperature(ctx), maxTokens(ctx), List.of(), ctx.getThinkingLevel()),
                         delta -> {
                             finalAnswer.append(delta);
                             if (onDelta != null) {
@@ -364,7 +364,7 @@ public class AiPipeline {
         StringBuilder buf = new StringBuilder();
         var req = new ChatGenerator.GenerateRequest(
                 ctx.getEndpoint(), prompt.system(), prompt.user(),
-                temperature(ctx), maxTokens(ctx));
+                temperature(ctx), maxTokens(ctx), ctx.getThinkingLevel());
 
         generator.stream(req, delta -> {
             buf.append(delta);

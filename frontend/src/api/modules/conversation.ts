@@ -29,6 +29,8 @@ export const conversationApi = {
     content: string,
     helpLevel?: HelpLevel,
     presetId?: number | null,
+    endpointId?: number | null,
+    thinkingLevel?: string,
   ): Promise<ChatMessage> {
     return pick<ChatMessage>({
       mock: () => ({
@@ -47,6 +49,8 @@ export const conversationApi = {
           content,
           helpLevel,
           presetId,
+          endpointId: endpointId ?? null,
+          thinkingLevel: thinkingLevel ?? null,
         }),
       delay: 700,
     })
@@ -66,9 +70,13 @@ export const conversationApi = {
     onTool?: (name: string) => void,
     queryVector?: number[],
     onAiEvent?: (ev: unknown) => void,
+    endpointId?: number | null,
+    thinkingLevel?: string,
   ): Promise<ChatMessage> {
     if (DATA_SOURCE !== 'api') {
-      const msg = await conversationApi.send(conversationId, content, helpLevel, presetId)
+      const msg = await conversationApi.send(
+        conversationId, content, helpLevel, presetId, endpointId, thinkingLevel,
+      )
       onDelta(msg.content)
       return msg
     }
@@ -78,7 +86,14 @@ export const conversationApi = {
 
     await postStream(
       `/api/conversations/${conversationId}/messages/stream`,
-      { content, helpLevel, presetId, queryVector },
+      {
+        content,
+        helpLevel,
+        presetId,
+        queryVector,
+        endpointId: endpointId ?? null,
+        thinkingLevel: thinkingLevel ?? null,
+      },
       {
         onDelta,
         onDone: (payload) => {

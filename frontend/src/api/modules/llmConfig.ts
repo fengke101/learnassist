@@ -102,6 +102,12 @@ export const llmConfigApi = {
   save(payload: LlmConfigInput, id?: number): Promise<LlmConfig> {
     return pick<LlmConfig>({
       mock: () => {
+        const models = payload.modelItems?.length
+          ? payload.modelItems
+          : payload.model
+            ? [{ model: payload.model, vision: false }]
+            : []
+        const def = payload.defaultModel || models[0]?.model || ''
         const item: LlmConfig = {
           id: id ?? Date.now(),
           name: payload.name,
@@ -110,7 +116,8 @@ export const llmConfigApi = {
           apiKeyMasked: payload.apiKey
             ? 'sk-****' + payload.apiKey.slice(-4)
             : 'sk-****9f2a',
-          model: payload.model,
+          model: def,
+          models: models.map((m) => ({ model: m.model, vision: !!m.vision, isDefault: m.model === def })),
           dim: payload.dim,
           isDefault: payload.isDefault ?? false,
           extraParams: payload.extraParams,

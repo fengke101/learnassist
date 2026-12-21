@@ -163,7 +163,15 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
     @Transactional(rollbackFor = Exception.class)
     public ChatMessageVO send(Long conversationId, String content, String helpLevel,
                               Long presetId, Long userId) {
-        return doSend(conversationId, content, helpLevel, presetId, userId, null, null);
+        return send(conversationId, content, helpLevel, presetId, userId, null, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ChatMessageVO send(Long conversationId, String content, String helpLevel,
+                              Long presetId, Long userId, Long endpointId, String thinkingLevel) {
+        return doSend(conversationId, content, helpLevel, presetId, userId, null, null,
+                null, true, null, false, endpointId, thinkingLevel);
     }
 
     @Override
@@ -187,7 +195,7 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
                                     Long presetId, Long userId, float[] queryVector,
                                     Consumer<String> onDelta, Consumer<String> onTool) {
         return doSend(conversationId, content, helpLevel, presetId, userId, onDelta, onTool,
-                null, true, queryVector, false);
+                null, true, queryVector, false, null, null);
     }
 
     @Override
@@ -197,7 +205,17 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
                                     Consumer<String> onDelta, Consumer<String> onTool,
                                     Consumer<String> onAiEvent) {
         return doSend(conversationId, content, helpLevel, presetId, userId, onDelta, onTool,
-                onAiEvent, true, queryVector, false);
+                onAiEvent, true, queryVector, false, null, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ChatMessageVO sendStream(Long conversationId, String content, String helpLevel,
+                                    Long presetId, Long userId, float[] queryVector,
+                                    Consumer<String> onDelta, Consumer<String> onTool,
+                                    Consumer<String> onAiEvent, Long endpointId, String thinkingLevel) {
+        return doSend(conversationId, content, helpLevel, presetId, userId, onDelta, onTool,
+                onAiEvent, true, queryVector, false, endpointId, thinkingLevel);
     }
 
     @Override
@@ -241,14 +259,15 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
 
         // 不落用户消息，强度固定 L2——讨提示的语义就是"别再给答案了"；
         // 跳过预生成：包装过的指令不该被提示词优化再改写一次
-        return doSend(conversationId, wrapped, "L2", null, userId, null, null, null, false, null, true);
+        return doSend(conversationId, wrapped, "L2", null, userId, null, null, null, false, null, true,
+                null, null);
     }
 
     private ChatMessageVO doSend(Long conversationId, String content, String helpLevel,
                                  Long presetId, Long userId, Consumer<String> onDelta,
                                  Consumer<String> onTool) {
         return doSend(conversationId, content, helpLevel, presetId, userId, onDelta, onTool,
-                null, true, null, false);
+                null, true, null, false, null, null);
     }
 
     /**
@@ -260,14 +279,14 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
                                  Long presetId, Long userId, Consumer<String> onDelta,
                                  Consumer<String> onTool, boolean persistUserMessage) {
         return doSend(conversationId, content, helpLevel, presetId, userId, onDelta, onTool,
-                null, persistUserMessage, null, false);
+                null, persistUserMessage, null, false, null, null);
     }
 
     private ChatMessageVO doSend(Long conversationId, String content, String helpLevel,
                                  Long presetId, Long userId, Consumer<String> onDelta,
                                  Consumer<String> onTool, Consumer<String> onAiEvent,
                                  boolean persistUserMessage, float[] queryVector,
-                                 boolean skipPreflight) {
+                                 boolean skipPreflight, Long endpointId, String thinkingLevel) {
         Conversation conv = getOwned(conversationId, userId);
 
         // ① 先落用户消息，即使后续调用失败，提问也不会丢
@@ -284,12 +303,13 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
 
         // ② 组装上下文。必须排除刚存进去的这条，否则 FIRST_ASK 规则永远不命中。
         //    不落消息时传 null，历史就是全量（提示需要看到上一个问题）。
-        PipelineContext ctx = buildContext(conv, content, userId, currentMsgId);
+        PipelineContext ctx = buildContext(conv, content, userId, currentMsgId, endpointId);
         ctx.setConversationId(conversationId);
         // 用户手选的强度先落进上下文，再由 AiPipeline 决定它和规则链谁优先
         ctx.setUserHelpLevel(helpLevel);
         ctx.setQueryVector(queryVector);
         ctx.setSkipPreflight(skipPreflight);
+        ctx.setThinkingLevel(normalizeThinking(thinkingLevel));
         applyPreset(ctx, presetId, userId);
 
         // ③ 跑管线（预生成：提示词优化 → 检索 → 回答计划 → 生成）
@@ -458,7 +478,7 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
     }
 
     private PipelineContext buildContext(Conversation conv, String content,
-                                         Long userId, Long currentMessageId) {
+                                         Long userId, Long currentMessageId, Long endpointId) {
         PipelineContext ctx = new PipelineContext();
         ctx.setUserId(userId);
         ctx.setQuestion(content);
@@ -474,12 +494,39 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
                 .map(m -> new PipelineContext.HistoryTurn(m.getRole(), m.getContent()))
                 .toList());
 
-        ctx.setEndpoint(resolveChatEndpoint(userId));
+        ctx.setEndpoint(resolveChatEndpoint(userId, endpointId));
         return ctx;
     }
 
-    /** 取用户默认的 CHAT 端点并解析成可直接调用的对象 */
-    private ResolvedEndpoint resolveChatEndpoint(Long userId) {
+    /** 思考强度归一化：不认识的值一律 AUTO（不传参数，交给模型默认） */
+    private static String normalizeThinking(String raw) {
+        if (raw == null) {
+            return "AUTO";
+        }
+        return switch (raw.trim().toUpperCase()) {
+            case "OFF", "HIGH", "MAX" -> raw.trim().toUpperCase();
+            default -> "AUTO";
+        };
+    }
+
+    /**
+     * 解析这次对话使用的 CHAT 端点：
+     * 对话页选了「链接」(endpointId) 就用那条链接及其默认模型；没选就用用户默认/最早的链接。
+     */
+    private ResolvedEndpoint resolveChatEndpoint(Long userId, Long endpointId) {
+        if (endpointId != null) {
+            LlmEndpoint ep = endpointMapper.selectById(endpointId);
+            if (ep == null || !userId.equals(ep.getUserId())
+                    || !"CHAT".equals(ep.getScope()) || !"ACTIVE".equals(ep.getStatus())) {
+                throw new BizException(ErrorCode.NOT_FOUND, "所选链接不存在或不可用，请到设置页检查");
+            }
+            ResolvedEndpoint one = resolveEndpointOf(ep);
+            if (one != null) {
+                return one;
+            }
+            throw new BizException(ErrorCode.LLM_NOT_CONFIGURED, "所选链接缺少可用模型，请到设置页检查");
+        }
+
         List<LlmEndpoint> endpoints = endpointMapper.selectList(Wrappers.<LlmEndpoint>lambdaQuery()
                 .eq(LlmEndpoint::getUserId, userId)
                 .eq(LlmEndpoint::getScope, "CHAT")
@@ -493,24 +540,35 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
         }
 
         for (LlmEndpoint ep : endpoints) {
-            LlmEndpointModel binding = endpointModelMapper.selectOne(
-                    Wrappers.<LlmEndpointModel>lambdaQuery()
-                            .eq(LlmEndpointModel::getEndpointId, ep.getId())
-                            .last("limit 1"));
-            if (binding == null || binding.getModelKey() == null) {
-                continue;
-            }
-            LlmProvider provider = providerMapper.selectById(ep.getProviderId());
-            LlmModel model = binding.getModelId() == null
-                    ? null : modelMapper.selectById(binding.getModelId());
-            try {
-                return endpointResolver.resolve(ep, binding, provider, model, List.of());
-            } catch (RuntimeException e) {
-                log.warn("端点 #{} 解析失败，尝试下一个：{}", ep.getId(), e.getMessage());
+            ResolvedEndpoint one = resolveEndpointOf(ep);
+            if (one != null) {
+                return one;
             }
         }
         throw new BizException(ErrorCode.LLM_NOT_CONFIGURED,
                 "配置存在但缺少可用模型，请到设置页检查");
+    }
+
+    /** 一条链接解析成可调用端点：取它的默认模型（其次最早），解析失败返回 null */
+    private ResolvedEndpoint resolveEndpointOf(LlmEndpoint ep) {
+        LlmEndpointModel binding = endpointModelMapper.selectOne(
+                Wrappers.<LlmEndpointModel>lambdaQuery()
+                        .eq(LlmEndpointModel::getEndpointId, ep.getId())
+                        .orderByDesc(LlmEndpointModel::getIsDefault)
+                        .orderByAsc(LlmEndpointModel::getId)
+                        .last("limit 1"));
+        if (binding == null || binding.getModelKey() == null || binding.getModelKey().isBlank()) {
+            return null;
+        }
+        LlmProvider provider = providerMapper.selectById(ep.getProviderId());
+        LlmModel model = binding.getModelId() == null
+                ? null : modelMapper.selectById(binding.getModelId());
+        try {
+            return endpointResolver.resolve(ep, binding, provider, model, List.of());
+        } catch (RuntimeException e) {
+            log.warn("端点 #{} 解析失败：{}", ep.getId(), e.getMessage());
+            return null;
+        }
     }
 
     private Conversation getOwned(Long id, Long userId) {

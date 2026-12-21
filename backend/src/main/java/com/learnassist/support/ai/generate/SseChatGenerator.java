@@ -154,6 +154,7 @@ public class SseChatGenerator implements ChatGenerator {
         if (req.tools() != null && !req.tools().isEmpty()) {
             body.put("tools", req.tools());
         }
+        applyThinking(body, req.thinkingLevel());
         // 自定义参数透传，但别覆盖我们自己控制的那几个键
         req.endpoint().params().forEach((k, v) -> {
             if (!"model".equals(k) && !"messages".equals(k) && !"stream".equals(k)
@@ -300,6 +301,7 @@ public class SseChatGenerator implements ChatGenerator {
         body.put("temperature", req.temperature());
         body.put("max_tokens", req.maxTokens());
         body.put("stream_options", Map.of("include_usage", true));
+        applyThinking(body, req.thinkingLevel());
 
         // 自定义参数原样透传，但保护几个我们自己控制的键
         req.endpoint().params().forEach((k, v) -> {
@@ -308,6 +310,32 @@ public class SseChatGenerator implements ChatGenerator {
             }
         });
         return body;
+    }
+
+    /**
+     * 思考强度写进 OpenAI 兼容请求体（DeepSeek 协议）：
+     * OFF → thinking:{type:disabled}；HIGH/MAX → thinking:{type:enabled} + reasoning_effort。
+     * AUTO（空）不写任何字段，避免给不支持这些参数的厂商添麻烦。
+     */
+    private void applyThinking(Map<String, Object> body, String thinkingLevel) {
+        if (thinkingLevel == null) {
+            return;
+        }
+        String lvl = thinkingLevel.trim().toUpperCase();
+        switch (lvl) {
+            case "OFF" -> body.put("thinking", Map.of("type", "disabled"));
+            case "HIGH" -> {
+                body.put("thinking", Map.of("type", "enabled"));
+                body.put("reasoning_effort", "high");
+            }
+            case "MAX" -> {
+                body.put("thinking", Map.of("type", "enabled"));
+                body.put("reasoning_effort", "max");
+            }
+            default -> {
+                // AUTO：不传
+            }
+        }
     }
 
     private String readAll(InputStream in) {

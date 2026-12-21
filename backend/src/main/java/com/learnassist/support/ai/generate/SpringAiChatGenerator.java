@@ -100,13 +100,22 @@ public class SpringAiChatGenerator implements ChatGenerator {
                 .build();
     }
 
-    /** 每次请求可以覆盖温度与长度，其余参数走模型默认值 */
+    /** 每次请求可以覆盖温度、长度与思考强度，其余参数走模型默认值 */
     private DeepSeekChatOptions buildOptions(GenerateRequest req) {
-        return DeepSeekChatOptions.builder()
+        DeepSeekChatOptions.Builder b = DeepSeekChatOptions.builder()
                 .model(req.endpoint().modelKey())
                 .temperature(req.temperature())
-                .maxTokens(req.maxTokens())
-                .build();
+                .maxTokens(req.maxTokens());
+        String lvl = req.thinkingLevel() == null ? "AUTO" : req.thinkingLevel().trim().toUpperCase();
+        switch (lvl) {
+            case "OFF" -> b.disableThinking();
+            case "HIGH" -> b.enableThinking().reasoningEffortHigh();
+            case "MAX" -> b.enableThinking().reasoningEffortMax();
+            default -> {
+                // AUTO：不传思考参数，交给模型默认
+            }
+        }
+        return b.build();
     }
 
     private List<org.springframework.ai.chat.messages.Message> buildMessages(GenerateRequest req) {

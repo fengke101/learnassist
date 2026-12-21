@@ -55,8 +55,14 @@ public interface ChatGenerator {
             List<Map<String, Object>> messages,
             double temperature,
             int maxTokens,
-            List<Map<String, Object>> tools
+            List<Map<String, Object>> tools,
+            /** 思考强度 AUTO / OFF / HIGH / MAX（null = AUTO） */
+            String thinkingLevel
     ) {
+        public ToolStreamRequest(ResolvedEndpoint endpoint, List<Map<String, Object>> messages,
+                                 double temperature, int maxTokens, List<Map<String, Object>> tools) {
+            this(endpoint, messages, temperature, maxTokens, tools, null);
+        }
     }
 
     /** 工具流结果：本次文本 + 模型想调用的工具 */
@@ -72,8 +78,14 @@ public interface ChatGenerator {
             String systemPrompt,
             String userPrompt,
             double temperature,
-            int maxTokens
+            int maxTokens,
+            /** 思考强度 AUTO / OFF / HIGH / MAX（null = AUTO） */
+            String thinkingLevel
     ) {
+        public GenerateRequest(ResolvedEndpoint endpoint, String systemPrompt, String userPrompt,
+                               double temperature, int maxTokens) {
+            this(endpoint, systemPrompt, userPrompt, temperature, maxTokens, null);
+        }
     }
 
     /** 用量统计 */
