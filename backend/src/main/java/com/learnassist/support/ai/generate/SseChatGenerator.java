@@ -33,6 +33,14 @@ public class SseChatGenerator implements ChatGenerator {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
+    /**
+     * 由我们显式构造、不允许被 endpoint.params 再覆盖的请求字段：
+     * 特别是 max_tokens 必须是整数（旧逻辑被预设参数覆盖成 1400.0 会被厂商 422 拒绝）。
+     */
+    private static final java.util.Set<String> CONTROLLED_KEYS = java.util.Set.of(
+            "model", "messages", "stream", "stream_options", "temperature", "max_tokens",
+            "tools", "thinking", "reasoning_effort");
+
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(15))
             .build();
@@ -82,6 +90,7 @@ public class SseChatGenerator implements ChatGenerator {
         int prompt = 0;
         int completion = 0;
         boolean sawUsage = false;
+        String finishReason = null;
 
         try (BufferedReader reader = new BufferedReader(
                 new InputStreamReader(in, StandardCharsets.UTF_8))) {
@@ -119,6 +128,10 @@ public class SseChatGenerator implements ChatGenerator {
                     if (!text.isEmpty()) {
                         onDelta.accept(text);
                     }
+                    JsonNode fr = choices.get(0).path("finish_reason");
+                    if (fr.isTextual() && !fr.asText("").isBlank()) {
+                        finishReason = fr.asText("");
+                    }
                 }
 
                 JsonNode usage = node.path("usage");
@@ -137,7 +150,10 @@ public class SseChatGenerator implements ChatGenerator {
         if (!sawUsage) {
             completion = Math.max(1, completion);
         }
-        onFinish.accept(new Usage(prompt, completion));
+        if ("length".equalsIgnoreCase(finishReason)) {
+            log.warn("SSE 生成达到长度上限被截断：tokens={}/{}（将由上层自动续写）", prompt, completion);
+        }
+        onFinish.accept(new Usage(prompt, completion, finishReason));
     }
 
     @Override
@@ -155,10 +171,9 @@ public class SseChatGenerator implements ChatGenerator {
             body.put("tools", req.tools());
         }
         applyThinking(body, req.thinkingLevel());
-        // 自定义参数透传，但别覆盖我们自己控制的那几个键
+        // 自定义参数透传，但别覆盖我们自己控制的键（max_tokens 必须保持 int）
         req.endpoint().params().forEach((k, v) -> {
-            if (!"model".equals(k) && !"messages".equals(k) && !"stream".equals(k)
-                    && !"tools".equals(k)) {
+            if (!CONTROLLED_KEYS.contains(k)) {
                 body.put(k, v);
             }
         });
@@ -208,6 +223,7 @@ public class SseChatGenerator implements ChatGenerator {
         Map<Integer, String[]> acc = new java.util.TreeMap<>();  // index -> [id, name, args]
         int prompt = 0;
         int completion = 0;
+        String finishReason = null;
 
         try (BufferedReader reader = new BufferedReader(
                 new InputStreamReader(in, StandardCharsets.UTF_8))) {
@@ -237,6 +253,11 @@ public class SseChatGenerator implements ChatGenerator {
                     if (!piece.isEmpty()) {
                         text.append(piece);
                         onDelta.accept(piece);
+                    }
+
+                    JsonNode fr = choices.get(0).path("finish_reason");
+                    if (fr.isTextual() && !fr.asText("").isBlank()) {
+                        finishReason = fr.asText("");
                     }
 
                     JsonNode calls = delta.path("tool_calls");
@@ -284,7 +305,10 @@ public class SseChatGenerator implements ChatGenerator {
             }
         });
 
-        return new ToolStreamResult(text.toString(), toolCalls, new Usage(prompt, completion));
+        if ("length".equalsIgnoreCase(finishReason)) {
+            log.warn("SSE 工具流生成达到长度上限被截断：tokens={}/{}（将由上层自动续写）", prompt, completion);
+        }
+        return new ToolStreamResult(text.toString(), toolCalls, new Usage(prompt, completion, finishReason));
     }
 
     private Map<String, Object> buildBody(GenerateRequest req) {
@@ -303,9 +327,9 @@ public class SseChatGenerator implements ChatGenerator {
         body.put("stream_options", Map.of("include_usage", true));
         applyThinking(body, req.thinkingLevel());
 
-        // 自定义参数原样透传，但保护几个我们自己控制的键
+        // 自定义参数原样透传，但保护我们自己控制的键（max_tokens 必须保持 int）
         req.endpoint().params().forEach((k, v) -> {
-            if (!"model".equals(k) && !"messages".equals(k) && !"stream".equals(k)) {
+            if (!CONTROLLED_KEYS.contains(k)) {
                 body.put(k, v);
             }
         });

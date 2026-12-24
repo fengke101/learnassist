@@ -474,7 +474,12 @@ public class ChatServiceImpl extends ServiceImpl<ConversationMapper, Conversatio
             return Boolean.FALSE;
         }
         try {
-            return v.contains(".") ? Double.parseDouble(v) : Long.parseLong(v);
+            // 不能写三元返回：double 与 long 会做数值提升，整数也会变成 Double（1400.0）
+            // 导致发给模型接口的 max_tokens 变成浮点被 422 拒绝
+            if (v.contains(".")) {
+                return Double.parseDouble(v);
+            }
+            return Long.parseLong(v);
         } catch (NumberFormatException e) {
             return v;
         }

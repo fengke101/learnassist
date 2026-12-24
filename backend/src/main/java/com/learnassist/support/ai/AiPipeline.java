@@ -22,6 +22,7 @@ import com.learnassist.support.ai.tool.ToolCall;
 import com.learnassist.support.ai.tool.ToolRegistry;
 import com.learnassist.support.ai.tool.ToolResult;
 import com.learnassist.support.ai.tool.ToolSpec;
+import com.learnassist.support.llm.ResolvedEndpoint;
 import com.learnassist.support.llm.adapter.LlmCallException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -52,7 +53,10 @@ public class AiPipeline {
 
     private static final int TOP_K = 5;
     private static final double DEFAULT_TEMPERATURE = 0.7;
-    private static final int DEFAULT_MAX_TOKENS = 1024;
+    private static final int DEFAULT_MAX_TOKENS = 4096;
+    /** 思考模式（DeepSeek 自动/显式开启）隐藏推理占用的预算头寸 */
+    private static final int THINKING_HEADROOM_TOKENS = 2048;
+    private static final int MAX_CONTINUATIONS = 2;
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /**
@@ -229,6 +233,7 @@ public class AiPipeline {
 
         StringBuilder finalAnswer = new StringBuilder();
         boolean[] anyDelta = {false};
+        String finishReason = null;
 
         for (int round = 0; round < MAX_TOOL_ROUNDS; round++) {
             StringBuilder roundText = new StringBuilder();
@@ -272,6 +277,7 @@ public class AiPipeline {
             if (result.usage() != null) {
                 usage[0] += result.usage().promptTokens();
                 usage[1] += result.usage().completionTokens();
+                finishReason = result.usage().finishReason();
             }
 
             if (!result.hasToolCalls()) {
@@ -325,6 +331,7 @@ public class AiPipeline {
                 if (tail.usage() != null) {
                     usage[0] += tail.usage().promptTokens();
                     usage[1] += tail.usage().completionTokens();
+                    finishReason = tail.usage().finishReason();
                 }
                 if (finalAnswer.length() == 0 && tail.text() != null) {
                     finalAnswer.append(tail.text());
@@ -332,6 +339,43 @@ public class AiPipeline {
             } catch (Exception e) {
                 log.warn("工具循环收尾生成失败：{}", e.getMessage());
             }
+        }
+
+        // 回答因 max_tokens 上限被截断（finish_reason=length）：自动接着写，最多续写 2 次
+        int continuations = 0;
+        while ("length".equalsIgnoreCase(finishReason)
+                && continuations < MAX_CONTINUATIONS && finalAnswer.length() > 0) {
+            continuations++;
+            List<Map<String, Object>> contMessages = new ArrayList<>(messages);
+            contMessages.add(Map.of("role", "assistant", "content", finalAnswer.toString()));
+            contMessages.add(Map.of("role", "user",
+                    "content", "上一次回答因长度上限在句中被截断。请紧接着已写内容的最后一个字继续写，不要重复已写内容，不要重新开头，直接续写剩余部分。"));
+            try {
+                ChatGenerator.ToolStreamResult tail = toolGenerator.streamWithTools(
+                        new ChatGenerator.ToolStreamRequest(ctx.getEndpoint(), contMessages,
+                                temperature(ctx), maxTokens(ctx), List.of(), ctx.getThinkingLevel()),
+                        delta -> {
+                            finalAnswer.append(delta);
+                            if (onDelta != null) {
+                                onDelta.accept(delta);
+                            }
+                        },
+                        call -> { });
+                if (tail.usage() != null) {
+                    usage[0] += tail.usage().promptTokens();
+                    usage[1] += tail.usage().completionTokens();
+                    finishReason = tail.usage().finishReason();
+                } else {
+                    finishReason = null;
+                }
+                log.info("回答被长度上限截断，已自动续写第 {} 次（finish={}）", continuations, finishReason);
+            } catch (Exception e) {
+                log.warn("自动续写失败：{}", e.getMessage());
+                break;
+            }
+        }
+        if ("length".equalsIgnoreCase(finishReason)) {
+            finalAnswer.append("\n\n> （回答达到长度上限，自动续写后仍未写完，可发送「继续」让我接着写。）");
         }
 
         return finalAnswer.toString();
@@ -482,6 +526,22 @@ public class AiPipeline {
     }
 
     private int maxTokens(PipelineContext ctx) {
-        return ctx.getEndpoint().intVal("max_tokens", DEFAULT_MAX_TOKENS);
+        int base = ctx.getEndpoint().intVal("max_tokens", DEFAULT_MAX_TOKENS);
+        String thinking = ctx.getThinkingLevel();
+        if (thinking != null && "OFF".equalsIgnoreCase(thinking.trim())) {
+            return base;
+        }
+        ResolvedEndpoint ep = ctx.getEndpoint();
+        String sig = ((ep.baseUrl() == null ? "" : ep.baseUrl()) + " "
+                + (ep.modelKey() == null ? "" : ep.modelKey()) + " "
+                + (ep.providerCode() == null ? "" : ep.providerCode())).toLowerCase();
+        boolean explicitThinking = thinking != null
+                && ("HIGH".equalsIgnoreCase(thinking.trim()) || "MAX".equalsIgnoreCase(thinking.trim()));
+        // DeepSeek 思考模式（自动时模型默认开启思考）会先消耗隐藏推理 token，且计入 max_tokens；
+        // 预留头寸，避免可见回答只写一半就被长度截断
+        if (sig.contains("deepseek") || explicitThinking) {
+            return Math.min(16384, base + THINKING_HEADROOM_TOKENS);
+        }
+        return base;
     }
 }

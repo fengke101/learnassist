@@ -88,10 +88,23 @@ public interface ChatGenerator {
         }
     }
 
-    /** 用量统计 */
-    record Usage(int promptTokens, int completionTokens) {
+    /**
+     * 用量统计 + 上游结束原因。
+     *
+     * @param finishReason 上游 finish_reason（stop / length / tool_calls …）；未拿到时为 null。
+     *                     length 表示回答达到 max_tokens 上限被截断。
+     */
+    record Usage(int promptTokens, int completionTokens, String finishReason) {
+        public Usage(int promptTokens, int completionTokens) {
+            this(promptTokens, completionTokens, null);
+        }
+
         public int total() {
             return promptTokens + completionTokens;
+        }
+
+        public boolean truncated() {
+            return "length".equalsIgnoreCase(finishReason);
         }
     }
 }

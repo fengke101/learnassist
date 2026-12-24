@@ -424,7 +424,11 @@ public class PresetServiceImpl extends ServiceImpl<LlmPresetMapper, LlmPreset>
             return Boolean.FALSE;
         }
         try {
-            return v.contains(".") ? Double.parseDouble(v) : Long.parseLong(v);
+            // 避免 double/long 三元数值提升把整数变成 Double（max_tokens 等必须是整数）
+            if (v.contains(".")) {
+                return Double.parseDouble(v);
+            }
+            return Long.parseLong(v);
         } catch (NumberFormatException e) {
             return v;
         }

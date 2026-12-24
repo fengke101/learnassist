@@ -96,7 +96,7 @@ public class SpringAiChatGenerator implements ChatGenerator {
         return DeepSeekChatOptions.builder()
                 .model(ep.modelKey())
                 .temperature(ep.num("temperature", 0.7))
-                .maxTokens(ep.intVal("max_tokens", 1024))
+                .maxTokens(ep.intVal("max_tokens", 4096))
                 .build();
     }
 
