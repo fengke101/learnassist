@@ -504,10 +504,13 @@ public class ReviewServiceImpl implements ReviewService {
             Document doc = docById.get(chunk.getDocumentId());
             String type = typeList.get(i % typeList.size());
             QuestionGenerator.GeneratedQuestion g = null;
-            try {
-                g = questionGenerator.generate(buildFocus(course, doc, chunk) + "\n\n题型要求：" + QuestionTypes.sectionTitle(type), ep, type);
-            } catch (Exception e) {
-                log.warn("课程 #{} 生成题目异常（{}）：{}", courseId, type, e.getMessage());
+            // 单次模型输出偶发截断/格式坏时重试一次，尽量不因为一次波动少出一道题型
+            for (int attempt = 0; attempt < 2 && g == null; attempt++) {
+                try {
+                    g = questionGenerator.generate(buildFocus(course, doc, chunk) + "\n\n题型要求：" + QuestionTypes.sectionTitle(type), ep, type);
+                } catch (Exception e) {
+                    log.warn("课程 #{} 生成题目异常（{}，第 {} 次）：{}", courseId, type, attempt + 1, e.getMessage());
+                }
             }
             if (g == null) {
                 failed++;

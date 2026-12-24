@@ -73,10 +73,12 @@ public class QuestionGenerator {
         boolean deepseek = ep.baseUrl() != null && ep.baseUrl().toLowerCase().contains("deepseek");
         String thinking = deepseek ? "OFF" : null;
 
+        // 简答/论述/算法题参考答案较长（算法含伪代码与复杂度），给更长的输出预算，避免 JSON 被截断导致解析失败
+        int maxTokens = QuestionTypes.isSubjective(type) ? 1800 : 900;
         StringBuilder sb = new StringBuilder();
         try {
             generator.stream(
-                    new ChatGenerator.GenerateRequest(ep, system, user, 0.25, 900, thinking),
+                    new ChatGenerator.GenerateRequest(ep, system, user, 0.25, maxTokens, thinking),
                     sb::append,
                     u -> {
                     });
