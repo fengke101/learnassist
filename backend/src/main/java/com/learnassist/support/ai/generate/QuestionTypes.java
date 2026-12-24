@@ -8,8 +8,12 @@ import java.util.Set;
 /**
  * 题型常量与规整/判分辅助。
  *
- * <p>题库/复习以客观题为主：SINGLE 单选、MULTI 多选、JUDGE 判断、FILL 填空；
- * 出卷额外支持 SHORT 简答（给参考答案，不自动判分）。
+ * <p>题型：
+ * <ul>
+ *   <li>客观题：SINGLE 单选、MULTI 多选、JUDGE 判断、FILL 填空（确定答案，程序判分）；</li>
+ *   <li>主观题：SHORT 简答、ESSAY 论述、ALGO 算法（参考答案 + 评分要点，提交后由 AI 按要点评分）。</li>
+ * </ul>
+ * 题库/复习与出卷均支持全部 7 种题型。
  */
 public final class QuestionTypes {
 
@@ -18,16 +22,20 @@ public final class QuestionTypes {
     public static final String JUDGE = "JUDGE";
     public static final String FILL = "FILL";
     public static final String SHORT = "SHORT";
+    public static final String ESSAY = "ESSAY";
+    public static final String ALGO = "ALGO";
 
-    /** 题库/复习/换一题支持的客观题型 */
-    public static final List<String> BANK_TYPES = List.of(SINGLE, MULTI, JUDGE, FILL);
+    /** 主观题：简答 / 论述 / 算法，提交后 AI 按参考答案与要点评分 */
+    public static final List<String> SUBJECTIVE_TYPES = List.of(SHORT, ESSAY, ALGO);
+    /** 题库/复习/换一题支持的题型（客观 4 种 + 主观 3 种） */
+    public static final List<String> BANK_TYPES = List.of(SINGLE, MULTI, JUDGE, FILL, SHORT, ESSAY, ALGO);
     /** 出卷支持的全部题型 */
-    public static final List<String> PAPER_TYPES = List.of(SINGLE, MULTI, JUDGE, FILL, SHORT);
+    public static final List<String> PAPER_TYPES = BANK_TYPES;
 
     private QuestionTypes() {
     }
 
-    /** 归一化题型名；不认识返回 null（单选/多选题等中文别名也接受） */
+    /** 归一化题型名；不认识返回 null（中英文别名都接受） */
     public static String normalize(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
@@ -38,9 +46,17 @@ public final class QuestionTypes {
             case "MULTI", "MULTIPLE", "MULTI_CHOICE", "多选", "多选题", "不定项", "不定项选择题" -> MULTI;
             case "JUDGE", "TRUE_FALSE", "判断", "判断题" -> JUDGE;
             case "FILL", "BLANK", "填空", "填空题" -> FILL;
-            case "SHORT", "ESSAY", "简答", "简答题", "问答", "问答题" -> SHORT;
+            case "SHORT", "简答", "简答题", "问答", "问答题" -> SHORT;
+            case "ESSAY", "论述", "论述题", "分析论述题" -> ESSAY;
+            case "ALGO", "ALGORITHM", "算法", "算法题", "算法设计", "算法设计题", "编程题", "程序设计题", "代码题" -> ALGO;
             default -> null;
         };
+    }
+
+    /** 是否主观题（简答/论述/算法） */
+    public static boolean isSubjective(String type) {
+        String t = normalize(type);
+        return t != null && SUBJECTIVE_TYPES.contains(t);
     }
 
     /** 题库/队列里显示的短标签 */
@@ -54,6 +70,8 @@ public final class QuestionTypes {
             case JUDGE -> "判断";
             case FILL -> "填空";
             case SHORT -> "简答";
+            case ESSAY -> "论述";
+            case ALGO -> "算法";
             default -> "单选";
         };
     }
@@ -69,6 +87,8 @@ public final class QuestionTypes {
             case JUDGE -> "判断题";
             case FILL -> "填空题";
             case SHORT -> "简答题";
+            case ESSAY -> "论述题";
+            case ALGO -> "算法题";
             default -> "单项选择题";
         };
     }
@@ -83,6 +103,7 @@ public final class QuestionTypes {
             case JUDGE -> 1;
             case FILL -> 2;
             case SHORT -> 10;
+            case ESSAY, ALGO -> 15;
             default -> 2;
         };
     }
@@ -140,7 +161,7 @@ public final class QuestionTypes {
         if (raw == null) {
             return "";
         }
-        return raw.replace('\u3000', ' ').trim().toLowerCase().replaceAll("\\s+", "");
+        return raw.replace('　', ' ').trim().toLowerCase().replaceAll("\s+", "");
     }
 
     /** 填空题参考答案的可接受写法（| 或 ｜ 分隔） */

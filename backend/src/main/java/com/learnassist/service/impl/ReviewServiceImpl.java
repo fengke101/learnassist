@@ -24,6 +24,7 @@ import com.learnassist.model.entity.ReviewSession;
 import com.learnassist.service.ReviewService;
 import com.learnassist.support.ai.generate.QuestionGenerator;
 import com.learnassist.support.ai.generate.QuestionTypes;
+import com.learnassist.support.ai.generate.SubjectiveGrader;
 import com.learnassist.support.llm.ChatEndpointProvider;
 import com.learnassist.support.llm.ResolvedEndpoint;
 import lombok.RequiredArgsConstructor;
@@ -59,7 +60,7 @@ import java.util.stream.Collectors;
 public class ReviewServiceImpl implements ReviewService {
 
     private static final String ORIGIN_GENERATED = "GENERATED";
-    private static final int MAX_GENERATE = 6;
+    private static final int MAX_GENERATE = 8;
 
     private final ReviewItemMapper itemMapper;
     private final ReviewQuestionMapper questionMapper;
@@ -72,6 +73,7 @@ public class ReviewServiceImpl implements ReviewService {
     private final CourseMapper courseMapper;
     private final ChatEndpointProvider endpointProvider;
     private final QuestionGenerator questionGenerator;
+    private final SubjectiveGrader subjectiveGrader;
 
     /* ==================== 队列 ==================== */
 
@@ -242,15 +244,29 @@ public class ReviewServiceImpl implements ReviewService {
             }
         }
 
-        // 按题型判分：单选/判断比字母，多选比升序字母串，填空比参考答案（支持 | 分隔的多种写法）
+        // 按题型判分：单选/判断比字母，多选比升序字母串，填空比参考答案；
+        // 简答/论述/算法为主观题：交给 AI 对照参考答案与评分要点评分（>=60 视为答对）
         String type = normalizeQuestionType(q.getType());
         boolean correct;
+        Integer score = null;
+        String feedback = null;
         if (QuestionTypes.MULTI.equals(type)) {
             String chosen = QuestionTypes.normalizeKeys(chosenKey);
             String right = QuestionTypes.normalizeKeys(q.getCorrectKey());
             correct = !chosen.isEmpty() && chosen.equals(right);
-        } else if (QuestionTypes.FILL.equals(type) || QuestionTypes.SHORT.equals(type)) {
+        } else if (QuestionTypes.FILL.equals(type)) {
             correct = QuestionTypes.gradeFill(answerText, q.getAnswerText());
+        } else if (QuestionTypes.isSubjective(type)) {
+            if (answerText == null || answerText.isBlank()) {
+                throw new BizException(ErrorCode.PARAM_INVALID, "请先填写作答内容再提交");
+            }
+            ResolvedEndpoint ep = endpointProvider.optional(userId);
+            SubjectiveGrader.GradeResult gr = subjectiveGrader.grade(
+                    type, q.getStem(), q.getAnswerText(), q.getExplanation(), answerText, ep);
+            score = gr.score();
+            feedback = gr.feedback();
+            correct = score >= SubjectiveGrader.PASS_SCORE;
+            log.info("主观题判分 item#{} type={} score={} fallback={}", itemId, type, score, gr.fallback());
         } else {
             correct = q.getCorrectKey() != null && chosenKey != null
                     && q.getCorrectKey().trim().equalsIgnoreCase(chosenKey.trim());
@@ -271,12 +287,14 @@ public class ReviewServiceImpl implements ReviewService {
 
         ReviewSession session = getOrCreateSession(userId);
 
-        boolean textAnswer = QuestionTypes.FILL.equals(type) || QuestionTypes.SHORT.equals(type);
+        boolean textAnswer = QuestionTypes.FILL.equals(type) || QuestionTypes.isSubjective(type);
         ReviewAnswer ans = new ReviewAnswer();
         ans.setSessionId(session.getId());
         ans.setQuestionId(q.getId());
         ans.setChosenKey(textAnswer ? null : (chosenKey == null ? null : chosenKey.trim()));
         ans.setAnswerText(textAnswer ? answerText : null);
+        ans.setScore(QuestionTypes.isSubjective(type) ? score : null);
+        ans.setFeedback(QuestionTypes.isSubjective(type) ? feedback : null);
         ans.setCorrect(correct);
         ans.setSkipped(false);
         ans.setUsedHint(false);
@@ -296,6 +314,9 @@ public class ReviewServiceImpl implements ReviewService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("correct", correct);
         out.put("type", type);
+        out.put("subjective", QuestionTypes.isSubjective(type));
+        out.put("score", QuestionTypes.isSubjective(type) ? score : null);
+        out.put("feedback", QuestionTypes.isSubjective(type) ? feedback : null);
         out.put("correctKey", q.getCorrectKey());
         out.put("referenceAnswer", q.getAnswerText());
         out.put("explanation", q.getExplanation());
@@ -344,8 +365,8 @@ public class ReviewServiceImpl implements ReviewService {
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> generate(Long userId, Long courseId, Integer count, List<String> types) {
         Course course = getOwnedCourse(userId, courseId);
-        int n = count == null || count <= 0 ? 3 : Math.min(count, MAX_GENERATE);
-        // 题型：只用题库支持的客观题（单选/多选/判断/填空）；不传则四种混合
+        int n = count == null || count <= 0 ? 5 : Math.min(count, MAX_GENERATE);
+        // 题型：题库支持全部 7 种（单选/多选/判断/填空 + 简答/论述/算法）；不传则全部类型轮流出题
         LinkedHashSet<String> pickedTypes = new LinkedHashSet<>();
         if (types != null) {
             for (String raw : types) {
@@ -372,16 +393,23 @@ public class ReviewServiceImpl implements ReviewService {
         Map<Long, Document> docById = docs.stream()
                 .collect(Collectors.toMap(Document::getId, d -> d, (a, b) -> a));
 
-        List<Long> docIds = docs.stream().map(Document::getId).toList();
-        List<DocumentChunk> chunks = chunkMapper.selectList(Wrappers.<DocumentChunk>lambdaQuery()
-                        .in(DocumentChunk::getDocumentId, docIds)
-                        .orderByAsc(DocumentChunk::getDocumentId)
-                        .orderByAsc(DocumentChunk::getId)
-                        .last("limit 300"))
-                .stream()
-                .filter(c -> c.getContent() != null && !c.getContent().isBlank())
-                .collect(Collectors.toCollection(ArrayList::new));
-        if (chunks.isEmpty()) {
+        // 每个资料独立取知识块：不再全课程 limit 300 后按 chunk id 排序（那会让排在后上传的资料永远轮不到）
+        Map<Long, List<DocumentChunk>> chunksByDoc = new LinkedHashMap<>();
+        for (Document d : docs) {
+            List<DocumentChunk> list = chunkMapper.selectList(Wrappers.<DocumentChunk>lambdaQuery()
+                            .select(DocumentChunk::getId, DocumentChunk::getDocumentId, DocumentChunk::getContent)
+                            .eq(DocumentChunk::getDocumentId, d.getId())
+                            .orderByAsc(DocumentChunk::getId))
+                    .stream()
+                    .filter(c -> c.getContent() != null && !c.getContent().isBlank())
+                    .collect(Collectors.toCollection(ArrayList::new));
+            if (list.isEmpty()) {
+                log.info("课程 #{} 资料《{}》(#{}) 没有可用知识块，出题时跳过", courseId, d.getTitle(), d.getId());
+            } else {
+                chunksByDoc.put(d.getId(), list);
+            }
+        }
+        if (chunksByDoc.isEmpty()) {
             throw new BizException(ErrorCode.PARAM_INVALID,
                     "课程资料里还没有可用的知识块，等解析完成或重新解析后再试");
         }
@@ -391,21 +419,88 @@ public class ReviewServiceImpl implements ReviewService {
             throw new BizException(ErrorCode.LLM_NOT_CONFIGURED, "需要先配置一个对话模型才能自动出题");
         }
 
-        // 出题优先级：这门课还没出过题的片段优先，其次出题最少的片段
+        // 出题优先级：按资料 / 知识块统计已出题次数；同一批内在各资料间公平轮流（先补出题少的资料），
+        // 资料内优先本轮未用、历史出题最少的知识块——多份资料都会出题，而不是永远只出第一份
         List<ReviewItem> existing = itemMapper.selectList(Wrappers.<ReviewItem>lambdaQuery()
                 .eq(ReviewItem::getUserId, userId).eq(ReviewItem::getCourseId, courseId));
-        Map<Long, Long> useCount = existing.stream()
+        Map<Long, Long> docUse = existing.stream()
+                .filter(i -> i.getDocumentId() != null)
+                .collect(Collectors.groupingBy(ReviewItem::getDocumentId, Collectors.counting()));
+        Map<Long, Long> chunkUse = existing.stream()
                 .filter(i -> i.getChunkId() != null)
                 .collect(Collectors.groupingBy(ReviewItem::getChunkId, Collectors.counting()));
-        chunks.sort(Comparator.comparingLong((DocumentChunk c) -> useCount.getOrDefault(c.getId(), 0L))
-                .thenComparing(DocumentChunk::getId));
+        List<Long> docOrder = new ArrayList<>(chunksByDoc.keySet());
+        for (List<DocumentChunk> list : chunksByDoc.values()) {
+            list.sort(Comparator.comparingLong((DocumentChunk c) -> chunkUse.getOrDefault(c.getId(), 0L))
+                    .thenComparing(DocumentChunk::getId));
+        }
+
+        Map<Long, Integer> docPicked = new HashMap<>();
+        Map<Long, Integer> chunkPicked = new HashMap<>();
+        Set<Long> usedChunksInBatch = new HashSet<>();
+        int lastDocIdx = -1;
 
         OffsetDateTime now = OffsetDateTime.now();
         int generated = 0;
         int failed = 0;
         List<Long> itemIds = new ArrayList<>();
         for (int i = 0; i < n; i++) {
-            DocumentChunk chunk = chunks.get(i % chunks.size());
+            // 1) 选资料：优先本轮还有未用知识块的资料；在候选里选出题累计最少（历史 + 本轮），
+            //    并列时从上次所选资料的下一份开始轮转，保证同一批跨资料
+            boolean hasUnusedChunks = false;
+            for (List<DocumentChunk> list : chunksByDoc.values()) {
+                for (DocumentChunk c : list) {
+                    if (!usedChunksInBatch.contains(c.getId())) {
+                        hasUnusedChunks = true;
+                        break;
+                    }
+                }
+                if (hasUnusedChunks) {
+                    break;
+                }
+            }
+            int chosenIdx = -1;
+            long bestWeight = Long.MAX_VALUE;
+            for (int step = 0; step < docOrder.size(); step++) {
+                int idx = (lastDocIdx + 1 + step) % docOrder.size();
+                List<DocumentChunk> list = chunksByDoc.get(docOrder.get(idx));
+                if (hasUnusedChunks && list.stream().allMatch(c -> usedChunksInBatch.contains(c.getId()))) {
+                    continue;
+                }
+                long weight = docUse.getOrDefault(docOrder.get(idx), 0L) + docPicked.getOrDefault(docOrder.get(idx), 0);
+                if (weight < bestWeight) {
+                    bestWeight = weight;
+                    chosenIdx = idx;
+                }
+            }
+            if (chosenIdx < 0) {
+                chosenIdx = (lastDocIdx + 1) % docOrder.size();
+            }
+            long chosenDocId = docOrder.get(chosenIdx);
+            lastDocIdx = chosenIdx;
+
+            // 2) 选知识块：资料内优先本轮未用、历史出题最少的块；全用过后允许复用历史最少的
+            List<DocumentChunk> list = chunksByDoc.get(chosenDocId);
+            DocumentChunk chunk = null;
+            for (DocumentChunk c : list) {
+                if (!usedChunksInBatch.contains(c.getId())) {
+                    chunk = c;
+                    break;
+                }
+            }
+            if (chunk == null) {
+                chunk = list.stream()
+                        .min(Comparator.comparingLong((DocumentChunk c) ->
+                                        chunkUse.getOrDefault(c.getId(), 0L) + chunkPicked.getOrDefault(c.getId(), 0))
+                                .thenComparing(DocumentChunk::getId))
+                        .orElse(null);
+            }
+            if (chunk == null) {
+                continue;
+            }
+            usedChunksInBatch.add(chunk.getId());
+            docPicked.merge(chosenDocId, 1, Integer::sum);
+            chunkPicked.merge(chunk.getId(), 1, Integer::sum);
             Document doc = docById.get(chunk.getDocumentId());
             String type = typeList.get(i % typeList.size());
             QuestionGenerator.GeneratedQuestion g = null;
@@ -455,9 +550,10 @@ public class ReviewServiceImpl implements ReviewService {
         out.put("generated", generated);
         out.put("failed", failed);
         out.put("types", typeList);
+        out.put("sourceDocCount", chunksByDoc.size());
         out.put("itemIds", itemIds);
-        log.info("课程 #{}《{}》AI 生成复习题 {} 道（失败 {}，题型 {}），题库新增项 {}", courseId, course.getName(),
-                generated, failed, typeList, itemIds);
+        log.info("课程 #{}《{}》AI 生成复习题 {} 道（失败 {}，题型 {}，来源资料 {} 份，资料分布 {}），题库新增项 {}",
+                courseId, course.getName(), generated, failed, typeList, chunksByDoc.size(), docPicked, itemIds);
         return out;
     }
 

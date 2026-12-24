@@ -27,8 +27,14 @@ public class ReviewAnswer {
 
     private Boolean usedHint;
 
-    /** 文本作答（填空题）的原始输入；选择题/多选题的字母串在 chosenKey */
+    /** 文本作答（填空/简答/论述/算法）的原始输入；选择题/多选题的字母串在 chosenKey */
     private String answerText;
+
+    /** 主观题（简答/论述/算法）AI 判分得分 0~100；客观题留空 */
+    private Integer score;
+
+    /** 主观题 AI 判分评语；客观题留空 */
+    private String feedback;
 
     private OffsetDateTime answeredAt;
 }

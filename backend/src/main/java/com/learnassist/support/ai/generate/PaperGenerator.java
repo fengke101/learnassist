@@ -113,6 +113,8 @@ public class PaperGenerator {
             case QuestionTypes.JUDGE -> "本题型为判断题：不要 options；题干是一个可判对错的陈述句；answer 只能是 \"对\" 或 \"错\"；score 默认 1 分。";
             case QuestionTypes.FILL -> "本题型为填空题：不要 options；题干只留一处空格用 ____ 表示；answer 写简洁参考答案（同义写法用 | 分隔）；score 默认 2 分。";
             case QuestionTypes.SHORT -> "本题型为简答题：不要 options；answer 写分点式参考答案；explanation 写评分要点；score 默认 10 分。";
+            case QuestionTypes.ESSAY -> "本题型为论述题：不要 options；题干用“试论述…”“结合…分析…”等设问，开放但有明确指向；answer 写分点论述参考答案（论点+论据/分析+结论）；explanation 写评分维度与要点；score 默认 15 分。";
+            case QuestionTypes.ALGO -> "本题型为算法题：不要 options；题干给出完整问题描述、输入输出要求，必要时给示例或约束；answer 写算法思路、关键步骤（可含伪代码）及时间/空间复杂度；explanation 写评分要点；score 默认 15 分。";
             default -> "本题型为单项选择题：每题 4 个选项且只有 1 个正确项；answer 为单个大写字母；score 默认 2 分。";
         };
         return head + "要求：\n1. " + rule
@@ -199,7 +201,7 @@ public class PaperGenerator {
                 options.add(Map.of("key", "B", "text", "错误"));
                 answer = judged;
             }
-            case QuestionTypes.FILL, QuestionTypes.SHORT -> {
+            case QuestionTypes.FILL, QuestionTypes.SHORT, QuestionTypes.ESSAY, QuestionTypes.ALGO -> {
                 options = new ArrayList<>();
                 answer = cleanAnswerText(answerRaw);
                 if (answer.isEmpty()) {
@@ -336,9 +338,7 @@ public class PaperGenerator {
             int no = 1;
             for (Map<String, Object> q : qs) {
                 String answer = str(q.get("answer"));
-                if (QuestionTypes.FILL.equals(type)) {
-                    sb.append(no++).append(". 【参考答案】").append(answer).append("\n");
-                } else if (QuestionTypes.SHORT.equals(type)) {
+                if (QuestionTypes.FILL.equals(type) || QuestionTypes.isSubjective(type)) {
                     sb.append(no++).append(". 【参考答案】").append(answer).append("\n");
                 } else if (QuestionTypes.JUDGE.equals(type)) {
                     sb.append(no++).append(". 【答案】").append(answer)

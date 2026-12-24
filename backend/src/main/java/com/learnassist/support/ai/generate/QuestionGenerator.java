@@ -103,7 +103,13 @@ public class QuestionGenerator {
                     + "要求：填空题，题干只留一处空格用 ____ 表示；answer 写最简洁的参考答案，若有可接受的同义写法用 | 分隔（例如 \"先来先服务|FCFS\"）；不要输出 options。";
             case QuestionTypes.SHORT -> head
                     + "{\"point\":\"知识点名称（不超过20字）\",\"stem\":\"题干\",\"answer\":\"参考答案要点\",\"explanation\":\"评分要点\"}\n"
-                    + "要求：简答题，answer 给出分点式参考答案；不要输出 options。";
+                    + "要求：简答题，题干明确限定作答范围；answer 给出分点式参考答案（可用 1. 2. 3. 分点）；explanation 写评分要点（哪些关键点必须答到）；不要输出 options。";
+            case QuestionTypes.ESSAY -> head
+                    + "{\"point\":\"知识点名称（不超过20字）\",\"stem\":\"论述题干\",\"answer\":\"分点论述参考答案\",\"explanation\":\"评分要点\"}\n"
+                    + "要求：论述题，考查综合分析、论证与联系实际的能力；题干用“试论述…”“结合…分析…”等设问，开放但有明确作答指向；answer 给出结构化的分点论述参考答案（论点 + 论据/分析 + 结论）；explanation 写评分维度与要点（论点完整性、论据、逻辑、结论）；不要输出 options。";
+            case QuestionTypes.ALGO -> head
+                    + "{\"point\":\"知识点名称（不超过20字）\",\"stem\":\"算法题干（含问题描述、输入输出与必要示例/约束）\",\"answer\":\"算法思路、步骤/伪代码与复杂度\",\"explanation\":\"评分要点\"}\n"
+                    + "要求：算法设计与分析题，题干给出完整的问题背景、输入输出要求，必要时给示例或数据规模约束；answer 给出算法思路、关键步骤（可含伪代码）以及时间/空间复杂度分析；explanation 写评分要点（思路正确性、边界条件、复杂度）；不要输出 options。";
             default -> head
                     + "{\"point\":\"知识点名称（不超过20字）\",\"stem\":\"题干\",\"options\":[{\"key\":\"A\",\"text\":\"选项\"},{\"key\":\"B\",\"text\":\"选项\"},{\"key\":\"C\",\"text\":\"选项\"},{\"key\":\"D\",\"text\":\"选项\"}],\"answer\":\"B\",\"explanation\":\"解析\"}\n"
                     + "要求：单项选择题，4 个选项且只有 1 个正确；answer 为单个大写字母。";
@@ -182,11 +188,11 @@ public class QuestionGenerator {
                         return null;
                     }
                 }
-                case QuestionTypes.SHORT -> {
+                case QuestionTypes.SHORT, QuestionTypes.ESSAY, QuestionTypes.ALGO -> {
                     options = List.of();
                     answerText = cleanAnswerText(answerRaw);
                     if (answerText.isEmpty()) {
-                        log.warn("简答题缺少参考答案");
+                        log.warn("{}缺少参考答案", QuestionTypes.sectionTitle(type));
                         return null;
                     }
                 }
@@ -212,8 +218,8 @@ public class QuestionGenerator {
             if (explanation.length() > 1500) {
                 explanation = explanation.substring(0, 1500);
             }
-            if (answerText != null && answerText.length() > 1200) {
-                answerText = answerText.substring(0, 1200);
+            if (answerText != null && answerText.length() > 2000) {
+                answerText = answerText.substring(0, 2000);
             }
             return new GeneratedQuestion(point, type, stem, options, correctKey, answerText, explanation);
         } catch (Exception e) {

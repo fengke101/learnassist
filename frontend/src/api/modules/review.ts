@@ -19,6 +19,8 @@ export interface GenerateReviewResult {
   failed: number
   /** 本次实际轮流出题的题型列表 */
   types?: string[]
+  /** 本次出题覆盖的资料份数（多资料课程按资料公平轮流） */
+  sourceDocCount?: number
   itemIds: number[]
 }
 

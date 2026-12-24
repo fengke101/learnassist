@@ -523,8 +523,8 @@ export interface ReviewOption {
   text: string
 }
 
-/** 题型：单选 / 多选 / 判断 / 填空 / 简答（简答只出现在试卷） */
-export type QuestionType = 'SINGLE' | 'MULTI' | 'JUDGE' | 'FILL' | 'SHORT'
+/** 题型：单选 / 多选 / 判断 / 填空（客观）+ 简答 / 论述 / 算法（主观，AI 判分） */
+export type QuestionType = 'SINGLE' | 'MULTI' | 'JUDGE' | 'FILL' | 'SHORT' | 'ESSAY' | 'ALGO'
 
 export interface ReviewQuestion {
   id: number
@@ -545,6 +545,12 @@ export interface AnswerResult {
   referenceAnswer?: string | null
   /** 题型 */
   type?: QuestionType
+  /** 是否主观题（简答/论述/算法，由 AI 评分） */
+  subjective?: boolean
+  /** 主观题 AI 得分 0~100（>=60 视为答对） */
+  score?: number | null
+  /** 主观题 AI 判分评语 */
+  feedback?: string | null
   explanation: string
   /** 本次作答后该知识点的掌握度 */
   mastery?: number

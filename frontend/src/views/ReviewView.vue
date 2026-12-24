@@ -76,7 +76,7 @@ function pickCourse(id: number | null) {
 
 /* ---------------- 按课程 AI 出题 ---------------- */
 const generating = ref(false)
-const generateCount = ref(3)
+const generateCount = ref(5)
 
 async function onGenerate() {
   if (selectedCourseId.value == null) {
@@ -87,8 +87,9 @@ async function onGenerate() {
   generating.value = true
   try {
     const res = await reviewApi.generate(selectedCourseId.value, generateCount.value)
+    const docText = res.sourceDocCount ? `从 ${res.sourceDocCount} 份资料` : '从课程资料'
     toast.success(
-      '已从课程资料生成 ' + res.generated + ' 道新题，加入「' + res.courseName + '」题库',
+      `已${docText}生成 ${res.generated} 道新题，加入「${res.courseName}」题库`,
     )
     await Promise.all([loadCourses(), reloadQueue()])
   } catch (e) {
@@ -107,7 +108,7 @@ const question = ref<ReviewQuestion | null>(null)
 const selectedKey = ref('')
 /** 多选题已选选项（有序按点击；提交时排序成字母串） */
 const selectedKeys = ref<string[]>([])
-/** 填空题输入 */
+/** 填空题 / 主观题（简答、论述、算法）文本作答 */
 const fillAnswer = ref('')
 const result = ref<AnswerResult | null>(null)
 const submitting = ref(false)
@@ -125,15 +126,28 @@ const total = computed(() => queue.value.length)
 const currentItem = computed<ReviewItem | null>(() => queue.value[index.value] ?? null)
 const progress = computed(() => (total.value ? Math.round((index.value / total.value) * 100) : 0))
 
-/* ---------------- 题型（单选/多选/判断/填空） ---------------- */
+/* ---------------- 题型（单选/多选/判断/填空 + 简答/论述/算法） ---------------- */
 const qType = computed<QuestionType>(() => normalizeQuestionType(question.value?.type))
 const isMulti = computed(() => qType.value === 'MULTI')
 const isFill = computed(() => qType.value === 'FILL')
+/** 主观题：简答 / 论述 / 算法（文本作答，由 AI 评分） */
+const isSubjective = computed(() => ['SHORT', 'ESSAY', 'ALGO'].includes(qType.value))
+const isTextAnswer = computed(() => isFill.value || isSubjective.value)
 const qTypeText = computed(() => questionTypeLabel(question.value?.type ?? currentItem.value?.questionType))
+const subjectivePlaceholder = computed(() => {
+  switch (qType.value) {
+    case 'ESSAY':
+      return '在这里作答（论述题）：写清论点、论据/分析与结论，可结合资料举例…'
+    case 'ALGO':
+      return '在这里作答（算法题）：写出思路、关键步骤或伪代码，以及时间/空间复杂度…'
+    default:
+      return '在这里作答（简答题）：分点写清关键要点即可…'
+  }
+})
 const correctKeyList = computed(() => (result.value?.correctKey ?? '').split('').filter(Boolean))
 const canSubmit = computed(() => {
   if (!question.value) return false
-  if (isFill.value) return fillAnswer.value.trim().length > 0
+  if (isTextAnswer.value) return fillAnswer.value.trim().length > 0
   if (isMulti.value) return selectedKeys.value.length > 0
   return !!selectedKey.value
 })
@@ -199,7 +213,7 @@ async function submit() {
     let chosenKey: string | null = null
     let answerText: string | null = null
     let display = ''
-    if (isFill.value) {
+    if (isTextAnswer.value) {
       answerText = fillAnswer.value.trim()
       display = answerText
     } else if (isMulti.value) {
@@ -473,8 +487,22 @@ onMounted(() => {
 
           <div class="quiz__stem">{{ question?.stem }}</div>
 
+          <!-- 主观题（简答 / 论述 / 算法）：文本作答，提交后 AI 对照参考答案与评分要点判分 -->
+          <div v-if="isSubjective" class="quiz__fill quiz__fill--subj">
+            <textarea
+              v-model="fillAnswer"
+              class="input quiz__fill-input quiz__fill-area"
+              rows="5"
+              :disabled="phase === 'feedback'"
+              :placeholder="subjectivePlaceholder"
+            />
+            <div class="quiz__fill-hint">
+              {{ phase === 'feedback' ? '已由 AI 对照参考答案与评分要点判分（满分 100，≥60 视为答对）' : '主观题：写清要点/步骤即可（支持 Markdown、伪代码），提交后由 AI 对照参考答案与评分要点评分' }}
+            </div>
+          </div>
+
           <!-- 填空题：输入答案，按参考答案判定 -->
-          <div v-if="isFill" class="quiz__fill">
+          <div v-else-if="isFill" class="quiz__fill">
             <input
               v-model="fillAnswer"
               class="input quiz__fill-input"
@@ -523,9 +551,28 @@ onMounted(() => {
           <div v-if="phase === 'feedback' && result" class="feedback" :class="result.correct ? 'is-ok' : 'is-bad'">
             <div class="feedback__title">
               <AppIcon :name="result.correct ? 'check' : 'alert'" :size="14" :stroke-width="2.6" />
-              {{ result.correct ? '答对了' : (isFill ? `答错了，参考答案：${correctAnswerText}` : `答错了，正确答案是 ${correctAnswerText}`) }}
+              <template v-if="isSubjective">
+                {{ (result.correct ? '答对了' : '未达标') + ' · AI 评分 ' + (result.score ?? 0) + ' 分' }}
+              </template>
+              <template v-else>
+                {{ result.correct ? '答对了' : (isFill ? `答错了，参考答案：${correctAnswerText}` : `答错了，正确答案是 ${correctAnswerText}`) }}
+              </template>
             </div>
-            <div class="feedback__body md-body" v-html="renderMarkdown(result.explanation)" />
+            <template v-if="isSubjective">
+              <template v-if="result.feedback">
+                <div class="feedback__label">AI 评语</div>
+                <div class="feedback__body md-body" v-html="renderMarkdown(result.feedback)" />
+              </template>
+              <template v-if="result.referenceAnswer">
+                <div class="feedback__label">参考答案</div>
+                <div class="feedback__body md-body" v-html="renderMarkdown(result.referenceAnswer)" />
+              </template>
+              <template v-if="result.explanation">
+                <div class="feedback__label">评分要点 / 解析</div>
+                <div class="feedback__body md-body" v-html="renderMarkdown(result.explanation)" />
+              </template>
+            </template>
+            <div v-else class="feedback__body md-body" v-html="renderMarkdown(result.explanation)" />
           </div>
 
           <div class="quiz__actions">
@@ -878,6 +925,18 @@ onMounted(() => {
     font-size: 12.5px;
     font-weight: 650;
     margin-bottom: 6px;
+  }
+
+  &__label {
+    margin: 9px 0 3px;
+    font-size: 10.5px;
+    font-weight: 650;
+    color: var(--muted);
+    letter-spacing: 0.02em;
+
+    &:first-of-type {
+      margin-top: 4px;
+    }
   }
 
   &__body {
@@ -1374,5 +1433,22 @@ onMounted(() => {
   font-size: 10.5px;
   line-height: 1.5;
   color: var(--muted);
+}
+
+/* ---------- 主观题（简答 / 论述 / 算法）：多行作答框 ---------- */
+.quiz__fill-area {
+  display: block;
+  min-height: 118px;
+  height: auto;
+  padding: 8px 10px;
+  line-height: 1.7;
+  font-size: 13px;
+  font-family: inherit;
+  resize: vertical;
+  white-space: pre-wrap;
+}
+
+.quiz__fill--subj .quiz__fill-hint {
+  line-height: 1.65;
 }
 </style>

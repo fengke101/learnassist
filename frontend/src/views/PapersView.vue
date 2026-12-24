@@ -30,6 +30,8 @@ const counts = reactive<Record<QuestionType, number>>({
   JUDGE: 3,
   FILL: 2,
   SHORT: 1,
+  ESSAY: 0,
+  ALGO: 0,
 })
 
 const totalQuestions = computed(() =>
@@ -260,7 +262,7 @@ onMounted(() => {
       <div>
         <h1 class="page-head__title">出卷</h1>
         <p class="page-head__sub">
-          按课程资料生成整张试卷（单选 / 多选 / 判断 / 填空 / 简答）；可选一份参考试卷，让 AI 参考它的题型风格、难度与表述
+          按课程资料生成整张试卷（单选 / 多选 / 判断 / 填空 / 简答 / 论述 / 算法）；可选一份参考试卷，让 AI 参考它的题型风格、难度与表述
         </p>
       </div>
       <div class="page-head__actions">
@@ -368,7 +370,7 @@ onMounted(() => {
           {{ generating ? '正在出卷…（请稍候）' : '生成试卷' }}
         </button>
         <div class="gen-tip">
-          试卷与参考答案分开保存，可查看/下载；简答题提供参考答案与评分要点，不参与自动判分。
+          试卷与参考答案分开保存，可查看/下载；简答 / 论述 / 算法题提供参考答案与评分要点（试卷不自动判分；加入复习题库后由 AI 判分）。
         </div>
       </section>
 

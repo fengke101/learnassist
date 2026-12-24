@@ -26,9 +26,9 @@ const loadingDetail = ref(false)
 const createName = ref('')
 const creating = ref(false)
 
-const genCount = ref(3)
-/** 题库生成可选题型（单选/多选/判断/填空），AI 轮流按这些题型出题 */
-const genTypes = ref<QuestionType[]>(['SINGLE', 'MULTI', 'JUDGE', 'FILL'])
+const genCount = ref(5)
+/** 可选题型：单选/多选/判断/填空 + 简答/论述/算法，AI 轮流按这些题型出题 */
+const genTypes = ref<QuestionType[]>(BANK_QUESTION_TYPES.map((t) => t.value))
 const GEN_TYPE_OPTIONS = BANK_QUESTION_TYPES
 const generating = ref(false)
 
@@ -229,9 +229,10 @@ async function onGenerate() {
   try {
     const res = await reviewApi.generate(d.id, genCount.value, genTypes.value)
     const typeText = (res.types ?? genTypes.value).map((t) => questionTypeLabel(t)).join('/')
+    const docText = res.sourceDocCount ? `从 ${res.sourceDocCount} 份资料` : '从课程资料'
     toast.success(
-      '已从课程资料生成 ' + res.generated + ' 道新题（' + typeText + '），写入「' + res.courseName + '」题库' +
-        (res.failed ? '（' + res.failed + ' 道生成失败）' : ''),
+      `已${docText}生成 ${res.generated} 道新题（${typeText}），写入「${res.courseName}」题库` +
+        (res.failed ? `（${res.failed} 道生成失败）` : ''),
     )
     await loadCourses(d.id)
   } catch (e) {
@@ -449,7 +450,7 @@ onMounted(() => {
             <div class="cgen">
               <div class="cgen__main">
                 <span class="cgen__hint">
-                  AI 会从课程资料里挑还没出过题的知识块现场出题（题目不是固定的，作答时还能「换一题」）；支持单选 / 多选 / 判断 / 填空，可多选题型轮流生成。
+                  AI 会在课程的各份资料间公平轮流挑还没出过题的知识块现场出题（题目不是固定的，作答时还能「换一题」）；支持单选 / 多选 / 判断 / 填空 + 简答 / 论述 / 算法（主观题由 AI 判分）。
                 </span>
                 <div class="cgen__types">
                   <span class="cgen__types-label">题型</span>
@@ -471,6 +472,7 @@ onMounted(() => {
                   <option :value="2">2 道</option>
                   <option :value="3">3 道</option>
                   <option :value="5">5 道</option>
+                  <option :value="7">7 道</option>
                 </select>
                 <button class="btn btn--primary btn--sm" :disabled="generating || !detail.documents.length" @click="onGenerate">
                   {{ generating ? 'AI 出题中…' : '生成复习题' }}
