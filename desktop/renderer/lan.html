@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>掌上服务</title>
+  <link rel="stylesheet" href="lan.css" />
+</head>
+<body>
+  <main class="page">
+    <header class="head">
+      <div>
+        <h1>掌上服务</h1>
+        <p class="sub">手机与电脑连接同一 Wi-Fi，用「问渠智学」App 扫码即可使用电脑上的资料</p>
+      </div>
+      <span id="state-badge" class="badge badge--off">未开启</span>
+    </header>
+
+    <p id="error" class="error" hidden></p>
+
+    <section id="off-panel" class="card intro">
+      <h2>开启掌上服务</h2>
+      <p>开启后会生成一个 5 分钟有效的一次性二维码。手机 App 扫码后，将在这台电脑的资料库中创建配对设备；关闭服务或退出应用后，所有手机连接立即失效。</p>
+      <ul>
+        <li>电脑与手机需处于同一局域网（如同一个 Wi-Fi，或手机热点）</li>
+        <li>仅在需要时开启；局域网内传输为未加密 HTTP，请勿在公共网络长期开启</li>
+        <li>首次开启时若手机连不上，请允许 Windows 防火墙的专用网络访问</li>
+      </ul>
+      <button id="btn-start" class="primary" type="button">开启掌上服务</button>
+    </section>
+
+    <section id="on-panel" hidden>
+      <div class="card qr-card">
+        <div class="qr-box">
+          <img id="qr-img" alt="掌上服务二维码" />
+          <div id="qr-empty" class="qr-empty" hidden></div>
+        </div>
+        <div class="qr-side">
+          <div class="label">配对码</div>
+          <div id="pair-code" class="code">------</div>
+          <div id="countdown" class="muted">有效期 --:--</div>
+          <div id="code-note" class="note"></div>
+
+          <label class="label" for="addr-select">连接地址</label>
+          <select id="addr-select"></select>
+          <div class="muted small">手机扫码会使用所选地址；连不上时换一个网卡或改用手机热点</div>
+
+          <div class="actions">
+            <button id="btn-refresh" type="button">刷新二维码</button>
+            <button id="btn-stop" class="danger" type="button">关闭服务</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">已连接设备 <span id="device-count" class="count">0</span></div>
+        <ul id="devices" class="devices"></ul>
+      </div>
+
+      <div class="card relay-card">
+        <div class="card-title">内置公网中继 <span id="relay-badge" class="badge badge--off">未连接</span></div>
+        <p class="muted">开启掌上服务后自动连接内置公网中继，手机在外网也能扫码连接；资料仍只保存在这台电脑。</p>
+        <p class="muted">公网地址：<span id="relay-url" class="relay-url">-</span></p>
+        <button id="btn-relay-retry" type="button">重连公网中继</button>
+      </div>
+
+      <div class="card tunnel-card">
+        <div class="card-title">公网地址（可选）</div>
+        <p class="muted">如果已为这台电脑配置公网隧道（Cloudflare Tunnel、frp、ngrok 等），填入其 HTTPS 地址后，手机在外网也能扫码连接。</p>
+        <div class="tunnel-row">
+          <input id="public-url" type="url" placeholder="https://你的隧道域名" autocomplete="off" spellcheck="false" />
+          <button id="btn-use-public" type="button">用公网地址生成二维码</button>
+        </div>
+      </div>
+
+      <div class="tips">
+        <p>手机端：打开「问渠智学」App → 登录页/设置里选择「扫码连接电脑」→ 扫描上方二维码。</p>
+        <p>二维码一次性使用：一台设备配对后自动失效，再连其他设备请点「刷新二维码」。</p>
+      </div>
+    </section>
+  </main>
+  <script src="lan.js"></script>
+</body>
+</html>

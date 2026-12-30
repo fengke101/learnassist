@@ -1,0 +1,8 @@
+# 运行时依赖由 prepare-runtime 生成，不入库（体积大）
+runtime/
+# 打包产物与依赖
+release/
+node_modules/
+vendor/
+scripts/tools/
+.cache/

@@ -1,0 +1,57 @@
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+  background: #f7f4ee;
+  color: #2c2a26;
+  font-size: 13px;
+}
+.page { padding: 22px 24px 28px; }
+.head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+h1 { margin: 0 0 4px; font-size: 20px; letter-spacing: 1px; }
+.sub { margin: 0; color: #7a7368; font-size: 12px; line-height: 1.6; }
+.badge { flex: none; padding: 3px 10px; border-radius: 99px; font-size: 12px; border: 1px solid transparent; }
+.badge--off { background: #efe9df; color: #7a7368; border-color: #e2dacd; }
+.badge--on { background: #e8f0e4; color: #3f6b35; border-color: #cfdec8; }
+.badge--warn { background: #fdecea; color: #a8352e; border-color: #f3c9c4; }
+.relay-url { word-break: break-all; color: #4a443b; }
+.error { margin: 12px 0 0; padding: 9px 12px; border-radius: 8px; background: #fdecea; color: #a8352e; border: 1px solid #f3c9c4; font-size: 12px; white-space: pre-wrap; }
+.card { background: #fff; border: 1px solid #e6e0d6; border-radius: 12px; padding: 16px 18px; margin-top: 14px; box-shadow: 0 1px 2px rgba(60, 50, 30, .03); }
+.intro h2 { margin: 0 0 8px; font-size: 15px; }
+.intro p, .intro li { color: #5f584d; line-height: 1.75; margin: 6px 0; }
+.intro ul { padding-left: 18px; margin: 8px 0 14px; }
+button { font-family: inherit; font-size: 13px; padding: 8px 14px; border-radius: 8px; border: 1px solid #d8d0c3; background: #fff; color: #3a352e; cursor: pointer; }
+button:hover { background: #f5f0e8; }
+button:disabled { opacity: .55; cursor: default; }
+button.primary { background: #a8352e; border-color: #a8352e; color: #fff; }
+button.primary:hover { background: #932b25; }
+button.danger { color: #a8352e; border-color: #e6c4bf; }
+.actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+.qr-card { display: flex; gap: 18px; align-items: flex-start; }
+.qr-box { width: 212px; height: 212px; flex: none; border: 1px solid #e6e0d6; border-radius: 10px; background: #fff; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.qr-box img { width: 100%; height: 100%; display: block; }
+.qr-empty { padding: 14px; color: #948b7e; text-align: center; line-height: 1.8; font-size: 12px; }
+.qr-side { flex: 1; min-width: 0; }
+.label { font-size: 12px; color: #7a7368; margin: 0 0 4px; }
+.code { font-family: Consolas, "Courier New", monospace; font-size: 30px; font-weight: 700; letter-spacing: 6px; color: #2c2a26; line-height: 1.2; }
+.muted { color: #8a8174; font-size: 12px; line-height: 1.7; }
+.small { font-size: 11px; margin-top: 4px; }
+.note { margin: 6px 0 10px; font-size: 12px; color: #a8352e; min-height: 18px; line-height: 1.5; }
+select { width: 100%; font-family: inherit; font-size: 12px; padding: 7px 8px; border-radius: 8px; border: 1px solid #d8d0c3; background: #fff; color: #3a352e; margin-bottom: 2px; }
+.card-title { font-weight: 600; margin-bottom: 8px; }
+.count { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 99px; background: #efe9df; color: #6b6358; font-size: 11px; text-align: center; font-weight: 400; }
+.devices { list-style: none; margin: 0; padding: 0; }
+.devices li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 0; border-top: 1px solid #f1ebe1; }
+.devices li:first-child { border-top: 0; }
+.dev-name { font-weight: 600; }
+.dev-meta { color: #8a8174; font-size: 12px; margin-top: 2px; word-break: break-all; }
+.empty { color: #948b7e; font-size: 12px; padding: 6px 0; }
+.tunnel-row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.tunnel-row input { flex: 1; min-width: 220px; padding: 8px 10px; border-radius: 8px; border: 1px solid #d8d0c3; font-family: inherit; font-size: 12px; outline: none; }
+.tunnel-row input:focus { border-color: #a8352e; }
+.tips { margin-top: 14px; color: #8a8174; font-size: 12px; line-height: 1.8; }
+.tips p { margin: 4px 0; }
+@media (max-width: 540px) {
+  .qr-card { flex-direction: column; }
+}

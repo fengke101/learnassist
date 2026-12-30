@@ -1,0 +1,29 @@
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+  background: #f7f4ee;
+  color: #2c2a26;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.wrap { width: min(560px, 86vw); text-align: center; }
+.logo { width: 84px; height: 84px; border-radius: 20px; box-shadow: 0 6px 20px rgba(0,0,0,.08); }
+h1 { font-size: 28px; margin: 18px 0 6px; letter-spacing: 2px; }
+.sub { margin: 0 0 34px; color: #7a7368; font-size: 14px; }
+#status-text { font-size: 15px; color: #4a443b; margin: 0 0 14px; }
+.bar { height: 6px; background: #e8e1d5; border-radius: 99px; overflow: hidden; }
+.bar-inner { width: 38%; height: 100%; background: #a8352e; border-radius: 99px; animation: slide 1.4s ease-in-out infinite; }
+@keyframes slide { 0% { margin-left: -38%; } 100% { margin-left: 100%; } }
+.tip { margin: 16px 0 0; font-size: 12px; color: #948b7e; line-height: 1.7; }
+#error-box { text-align: left; background: #fff; border: 1px solid #e6e0d6; border-radius: 12px; padding: 18px 20px; }
+.error-title { margin: 0 0 10px; font-weight: 600; color: #a8352e; }
+#error-text { margin: 0 0 12px; padding: 10px 12px; background: #faf7f2; border-radius: 8px; font-size: 12px; line-height: 1.6; max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+.path { margin: 4px 0; font-size: 12px; color: #7a7368; word-break: break-all; }
+.actions { display: flex; gap: 10px; margin-top: 16px; }
+button { padding: 8px 16px; border-radius: 8px; border: 1px solid #d8d0c3; background: #fff; color: #3a352e; font-size: 13px; cursor: pointer; font-family: inherit; }
+button:hover { background: #f5f0e8; }
+button.primary { background: #a8352e; border-color: #a8352e; color: #fff; }
+button.primary:hover { background: #932b25; }

@@ -1,0 +1,74 @@
+{
+  "name": "learnassist-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "问渠智学桌面版（内置 Java 后端与 PostgreSQL/pgvector 运行时）",
+  "main": "src/main.js",
+  "author": "LearnAssist",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "start:debug": "electron . --remote-debugging-port=9333",
+    "prepare:runtime": "node scripts/prepare-runtime.mjs",
+    "dist:dir": "electron-builder --win --dir",
+    "dist:nsis": "electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "33.4.11",
+    "electron-builder": "24.13.3"
+  },
+  "build": {
+    "appId": "com.learnassist.desktop",
+    "productName": "问渠智学",
+    "executableName": "LearnAssist",
+    "copyright": "LearnAssist",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "renderer/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "afterPack": "scripts/after-pack.cjs",
+    "extraResources": [
+      {
+        "from": "runtime",
+        "to": "runtime",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "executableName": "LearnAssist",
+      "signAndEditExecutable": false,
+      "artifactName": "LearnAssist-Setup-${version}-x64.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "问渠智学",
+      "deleteAppDataOnUninstall": false
+    }
+  },
+  "dependencies": {
+    "qrcode-generator": "^1.5.2",
+    "ws": "^8.23.4"
+  }
+}
