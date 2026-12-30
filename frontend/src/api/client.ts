@@ -1,5 +1,6 @@
 import axios, { AxiosError, type AxiosInstance, type AxiosRequestConfig } from 'axios'
 import type { ApiResult } from '@/types/api'
+import { getApiBase } from './base'
 
 /** 业务错误：HTTP 200 但 code !== 0 */
 export class BizError extends Error {
@@ -39,6 +40,8 @@ function newRequestId(): string {
 }
 
 client.interceptors.request.use((config) => {
+  // 服务器地址可在运行时切换（安卓扫码连接电脑 / 公网服务），每次请求都取当前值
+  config.baseURL = getApiBase()
   config.headers['X-Request-Id'] = newRequestId()
 
   // 登录后拿到的 token 存 localStorage，每个请求都要带上，

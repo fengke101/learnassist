@@ -5,10 +5,12 @@ import AppIcon from '@/components/base/AppIcon.vue'
 import { useAuthStore } from '@/stores/auth'
 import { authApi } from '@/api/modules/auth'
 import { errorText, toast } from '@/utils/feedback'
+import { isNativeApp } from '@/api/base'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const nativeApp = isNativeApp()
 
 type Tab = 'login' | 'register' | 'reset'
 const tab = ref<Tab>('login')
@@ -260,6 +262,10 @@ function switchTab(t: Tab) {
             想起来了？<button class="link" @click="switchTab('login')">去登录</button>
           </div>
         </template>
+
+        <div v-if="nativeApp" class="native-connect">
+          <button class="link" type="button" @click="router.push('/mobile-connect')">扫码连接电脑 / 更换服务器</button>
+        </div>
 
         <div class="demo">
           <b>演示说明</b>

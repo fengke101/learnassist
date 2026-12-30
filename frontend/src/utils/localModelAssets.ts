@@ -1,3 +1,4 @@
+import { getApiBase } from '@/api/base'
 import { modelCacheMatch, modelCachePut } from './modelStore'
 
 /**
@@ -105,7 +106,8 @@ async function isCachedInBrowser(a: ModelAsset): Promise<boolean> {
 async function isAssetOk(a: ModelAsset): Promise<boolean> {
   if (await isCachedInBrowser(a)) return true
   try {
-    const res = await fetch(a.url, {
+    const fetchUrl = (a.url.startsWith('/models/') || a.url.startsWith('/api/')) ? getApiBase() + a.url : a.url
+    const res = await fetch(fetchUrl, {
       headers: { Range: 'bytes=0-0' },
       cache: 'no-store',
     })
@@ -178,7 +180,7 @@ export async function downloadAssetsToBrowserCache(
       skipped++
     } else {
       // /models/Xenova/whisper-tiny/config.json → /api/local-models/proxy/Xenova/whisper-tiny/config.json
-      const proxyUrl = '/api/local-models/proxy/' + a.url.slice('/models/'.length)
+      const proxyUrl = getApiBase() + '/api/local-models/proxy/' + a.url.slice('/models/'.length)
       // 上游（hf-mirror）偶发 502，同文件重试两次再报错
       let res: Response | null = null
       let lastErr = ''

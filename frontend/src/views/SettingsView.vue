@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import AppIcon from '@/components/base/AppIcon.vue'
 import ModelPickerSheet from '@/components/base/ModelPickerSheet.vue'
 import { llmConfigApi } from '@/api/modules/llmConfig'
@@ -21,6 +22,7 @@ import { presetApi, type Preset } from '@/api/modules/preset'
 import { useAsync } from '@/composables/useAsync'
 import { useLayoutStore } from '@/stores/layout'
 import { errorText, toast } from '@/utils/feedback'
+import { isNativeApp } from '@/api/base'
 import {
   downloadAssetsToBrowserCache,
   findMissingAssets,
@@ -40,6 +42,8 @@ import type {
   RemoteModel,
 } from '@/types/models'
 
+const router = useRouter()
+const nativeApp = isNativeApp()
 const layout = useLayoutStore()
 // 设置页是表单为主，右侧 AI 面板会挤压双列表单，直接收起
 onMounted(() => {
@@ -920,6 +924,7 @@ const scopeLabel: Record<LlmScope, string> = { CHAT: '对话', EMBED: '向量', 
         <p class="page-head__sub">使用你自己的 API Key。密钥加密存储，不会上传、不会写入日志。</p>
       </div>
       <div class="page-head__actions">
+        <button v-if="nativeApp" class="btn" @click="router.push('/mobile-connect')">扫码连接电脑</button>
         <button class="btn btn--primary" @click="startCreate"><AppIcon name="plus" :size="14" />新增配置</button>
       </div>
     </div>

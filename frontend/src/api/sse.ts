@@ -1,3 +1,5 @@
+import { getApiBase } from './base'
+
 /**
  * SSE 客户端。
  *
@@ -31,7 +33,6 @@ export interface SseHandlers {
 }
 
 const TOKEN_KEY = 'la-token'
-const SSE_BASE = import.meta.env.VITE_SSE_BASE ?? ''
 // 预生成（提示词优化 + 计划）+ 工具循环会比原来多几次模型调用，默认给 4 分钟
 const TIMEOUT_MS = Number(import.meta.env.VITE_SSE_TIMEOUT ?? 240000)
 
@@ -46,7 +47,8 @@ export async function postStream(
   handlers: SseHandlers = {},
 ): Promise<string> {
   const token = localStorage.getItem(TOKEN_KEY) ?? ''
-  const fullUrl = SSE_BASE ? SSE_BASE + url : url
+  const base = (import.meta.env.VITE_SSE_BASE || getApiBase()).replace(/\/+$/, '')
+  const fullUrl = base ? base + url : url
 
   // 后端 SseEmitter 保活 3 分钟，前端先一步掐断，避免用户对着空白等
   const ac = new AbortController()

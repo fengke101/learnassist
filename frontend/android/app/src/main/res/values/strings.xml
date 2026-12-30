@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">问渠智学</string>
+    <string name="title_activity_main">问渠智学</string>
+    <string name="package_name">com.learnassist.app</string>
+    <string name="custom_url_scheme">com.learnassist.app</string>
+</resources>

@@ -35,10 +35,17 @@ learnassist/
 ├── frontend/          Vue 3 + TypeScript + Vite（构建产物打进后端 jar）
 ├── backend/           Spring Boot 4 + Java 17 + Maven（含静态前端，单端口 9090）
 ├── scripts/           fetch-models.sh（拉本地模型权重）
+├── desktop/           Windows 桌面版（Electron + 内置 JRE + 便携 PostgreSQL/pgvector，见 desktop/README.md）
+├── relay/             内置公网中继（Node WebSocket 转发，见 relay/README.md）
+├── README-ANDROID.md  Android App（Capacitor + 扫码连接电脑/公网切换，工程在 frontend/android）
 ├── Dockerfile         多阶段构建：node 编前端 → maven 打 jar → JRE 运行
 ├── docker-compose.yml 单机版：app + PostgreSQL(pgvector)
 └── start.ps1          Windows 一键启动（docker compose up -d --build 后打开浏览器）
 ```
+
+## 桌面版（Windows）
+
+不需要 Docker / JDK / PostgreSQL：桌面安装包内置 JRE、便携 PostgreSQL 16（pgvector + pg_trgm）与已打包的前后端 jar，支持离线资料库与本地模型。构建与运行说明见 [desktop/README.md](desktop/README.md)。
 
 ## 单机一键启动（推荐）
 

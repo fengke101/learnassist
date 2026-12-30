@@ -72,6 +72,11 @@ export const useAuthStore = defineStore('auth', () => {
     localStorage.removeItem(USER_KEY)
   }
 
+  /** 扫码配对等外部登录流程完成后写入会话 */
+  function applySession(result: { accessToken: string; user: AuthUser }) {
+    persist(result)
+  }
+
   function updateProfile(patch: Partial<AuthUser>) {
     if (!user.value) return
     user.value = { ...user.value, ...patch }
@@ -89,6 +94,7 @@ export const useAuthStore = defineStore('auth', () => {
     localLogin,
     register,
     logout,
+    applySession,
     updateProfile,
   }
 })

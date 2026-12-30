@@ -1,3 +1,4 @@
+import { getApiBase } from '../base'
 import { http } from '../client'
 import { DATA_SOURCE, pick } from '../config'
 import { MOCK_MASTERY, MOCK_OVERVIEW, makeCost, makeTrend } from '../mock/stats'
@@ -79,7 +80,7 @@ export const statsApi = {
       throw new Error('后端尚未就绪，无法导出')
     }
     const token = localStorage.getItem('la-token') ?? ''
-    const resp = await fetch(`/api/stats/export?range=${range}`, {
+    const resp = await fetch(`${getApiBase()}/api/stats/export?range=${range}`, {
       headers: token ? { 'la-token': token } : {},
     })
     if (!resp.ok) {

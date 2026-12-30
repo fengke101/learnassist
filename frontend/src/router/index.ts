@@ -3,6 +3,12 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 
 export const routes: RouteRecordRaw[] = [
   {
+    path: '/mobile-connect',
+    name: 'mobile-connect',
+    component: () => import('@/views/MobileConnectView.vue'),
+    meta: { title: '连接电脑', public: true },
+  },
+  {
     path: '/login',
     name: 'login',
     component: () => import('@/views/LoginView.vue'),
