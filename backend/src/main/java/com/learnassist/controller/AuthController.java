@@ -1,6 +1,9 @@
 package com.learnassist.controller;
 
+import com.learnassist.common.exception.BizException;
+import com.learnassist.common.exception.ErrorCode;
 import com.learnassist.common.result.ApiResult;
+import com.learnassist.support.lan.LanAccessUtil;
 import com.learnassist.model.dto.ChangePasswordDTO;
 import com.learnassist.model.dto.LoginDTO;
 import com.learnassist.model.dto.RegisterDTO;
@@ -12,6 +15,7 @@ import com.learnassist.model.vo.AuthUserVO;
 import com.learnassist.service.AuthService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -40,9 +44,13 @@ public class AuthController {
         return ApiResult.ok(authService.login(dto));
     }
 
-    @Operation(summary = "本地免登录（单机版）")
+    @Operation(summary = "本地免登录（单机版，仅限本机回环）")
     @PostMapping("/local-login")
-    public ApiResult<AuthResultVO> localLogin() {
+    public ApiResult<AuthResultVO> localLogin(HttpServletRequest request) {
+        // 本地免登录只对本机有效：局域网/公网通道必须走扫码配对或正常登录
+        if (!LanAccessUtil.isLoopbackRequest(request)) {
+            throw new BizException(ErrorCode.FORBIDDEN, "本地免登录仅限本机使用");
+        }
         return ApiResult.ok(authService.localLogin());
     }
 

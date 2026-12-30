@@ -5,10 +5,12 @@ import cn.dev33.satoken.interceptor.SaInterceptor;
 import cn.dev33.satoken.router.SaHttpMethod;
 import cn.dev33.satoken.router.SaRouter;
 import cn.dev33.satoken.stp.StpUtil;
+import com.learnassist.support.lan.LanAccessInterceptor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
@@ -39,6 +41,7 @@ public class SaTokenConfig implements WebMvcConfigurer {
             "/api/auth/reset-code",
             "/api/auth/reset-password",
             "/api/health",
+            "/api/lan/**",
             // 接口文档
             "/v3/api-docs/**",
             "/swagger-ui/**",
@@ -53,14 +56,25 @@ public class SaTokenConfig implements WebMvcConfigurer {
      * 不要图省事写 *：本接口带 Access-Control-Allow-Credentials，回显任意来源等于
      * 允许任何站点带着用户凭据调后端。
      */
-    @Value("${learnassist.cors.allowed-origins:http://localhost:*,http://127.0.0.1:*}")
+    @Value("${learnassist.cors.allowed-origins:http://localhost,https://localhost,http://localhost:*,http://127.0.0.1:*}")
     private String[] allowedOrigins;
+
+    private final LanAccessInterceptor lanAccessInterceptor;
+
+    public SaTokenConfig(LanAccessInterceptor lanAccessInterceptor) {
+        this.lanAccessInterceptor = lanAccessInterceptor;
+    }
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
+        // 先执行掌上服务来源校验，再执行 Sa-Token 登录校验
+        registry.addInterceptor(lanAccessInterceptor)
+                .addPathPatterns("/api/**", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
+                .order(Ordered.HIGHEST_PRECEDENCE);
         registry.addInterceptor(new SaInterceptor(handle -> StpUtil.checkLogin()))
                 .addPathPatterns("/api/**")
-                .excludePathPatterns(PUBLIC_PATHS);
+                .excludePathPatterns(PUBLIC_PATHS)
+                .order(Ordered.HIGHEST_PRECEDENCE + 1);
         log.info("Sa-Token 拦截器已注册，放行路径 {} 个", PUBLIC_PATHS.length);
     }
 
